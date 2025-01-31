@@ -1,15 +1,14 @@
 package com.example.tiltsensor
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
+import android.app.*
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
-import android.os.Build
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
+import android.os.*
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -21,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlin.math.abs
@@ -38,21 +39,22 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestNotificationPermission()
         } else {
-            // Create the notification channel for lower API levels
             createNotificationChannel()
         }
 
+        // Register receiver for screen on event
+        val screenOnReceiver = ScreenOnReceiver()
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON)
+        registerReceiver(screenOnReceiver, filter)
+
         setContent {
-            MaterialTheme {
-                TiltSensorApp()
-            }
+            TiltSensorApp()
         }
     }
 
     private fun requestNotificationPermission() {
-        if (ActivityCompat.checkSelfPermission(
-                this,
-                android.Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(
+                this, android.Manifest.permission.POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             ActivityCompat.requestPermissions(
@@ -61,7 +63,6 @@ class MainActivity : ComponentActivity() {
                 NOTIFICATION_PERMISSION_REQUEST_CODE
             )
         } else {
-            // Permission already granted, create the notification channel
             createNotificationChannel()
         }
     }
@@ -81,19 +82,75 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                // Permission granted, create the notification channel
                 createNotificationChannel()
             } else {
                 Toast.makeText(this, "Notification permission is required for reminders.", Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        startPostureService()
+    }
+
+    private fun startPostureService() {
+        val serviceIntent = Intent(this, PostureService::class.java)
+        ContextCompat.startForegroundService(this, serviceIntent)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Unregister the screen on receiver
+        val screenOnReceiver = ScreenOnReceiver()
+        unregisterReceiver(screenOnReceiver)
+    }
+}
+
+class ScreenOnReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_SCREEN_ON) {
+            val serviceIntent = Intent(context, PostureService::class.java)
+            ContextCompat.startForegroundService(context, serviceIntent)
+        }
+    }
+}
+
+class PostureService : Service() {
+
+    override fun onCreate() {
+        super.onCreate()
+        startForegroundService()
+    }
+
+    private fun startForegroundService() {
+        val notification = NotificationCompat.Builder(this, "posture_notifications")
+            .setContentTitle("Posture Monitoring")
+            .setContentText("Posture tracking is active")
+            .setSmallIcon(R.drawable.ic_notification) // Replace with your actual icon
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
+        startForeground(1, notification)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        return START_STICKY // Ensures the service restarts if killed
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        val serviceIntent = Intent(applicationContext, PostureService::class.java)
+        ContextCompat.startForegroundService(applicationContext, serviceIntent) // Restart the service
+    }
+
+    override fun onBind(intent: Intent?): IBinder? {
+        return null
     }
 }
 
@@ -101,6 +158,7 @@ class TiltSensorViewModel(
     private val sensorManager: SensorManager,
     private val context: Context
 ) : ViewModel() {
+
     private val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
     var pitch by mutableStateOf(0f)
@@ -108,13 +166,13 @@ class TiltSensorViewModel(
     var roll by mutableStateOf(0f)
         private set
 
-    private var angleRange = 20f..60f // Default angle range
-    private var notificationDelay = 30 // Default delay time in seconds
+    private var angleRange = 20f..60f
+    private var notificationDelay = 30
     private var isInRange = false
 
     private var sensorListener: android.hardware.SensorEventListener? = null
     private val handler = Handler(Looper.getMainLooper())
-    private var notificationRunnable: Runnable? = null
+    private var sensorRunnable: Runnable? = null
 
     init {
         sensorListener = object : android.hardware.SensorEventListener {
@@ -125,17 +183,14 @@ class TiltSensorViewModel(
                     val z = event.values[2]
 
                     pitch = Math.toDegrees(
-                        atan2(
-                            (-x).toDouble(),
-                            sqrt(y * y + z * z.toDouble())
-                        )
+                        atan2((-x).toDouble(), sqrt(y * y + z * z.toDouble()))
                     ).toFloat()
 
                     roll = Math.toDegrees(
                         atan2(y.toDouble(), z.toDouble())
                     ).toFloat()
 
-                    // Check for bad posture angles based on the angle range
+                    // Check posture angles
                     checkPosture(abs(pitch), abs(roll))
                 }
             }
@@ -152,15 +207,7 @@ class TiltSensorViewModel(
 
     fun stopListening() {
         sensorManager.unregisterListener(sensorListener)
-        notificationRunnable?.let { handler.removeCallbacks(it) } // Remove any pending notifications
-    }
-
-    fun updateAngleRange(newMin: Float, newMax: Float) {
-        angleRange = newMin..newMax
-    }
-
-    fun updateNotificationDelay(newDelay: Int) {
-        notificationDelay = newDelay
+        sensorRunnable?.let { handler.removeCallbacks(it) } // Remove any pending notifications
     }
 
     private fun checkPosture(pitchAngle: Float, rollAngle: Float) {
@@ -171,29 +218,39 @@ class TiltSensorViewModel(
             }
         } else {
             isInRange = false
-            notificationRunnable?.let { handler.removeCallbacks(it) } // Stop the timer if out of range
+            sensorRunnable?.let { handler.removeCallbacks(it) } // Stop the timer if out of range
         }
     }
 
     private fun startNotificationTimer() {
-        notificationRunnable = Runnable {
+        sensorRunnable = Runnable {
             showPostureNotification("Hey! Your phone is tilted at ~${pitch.toInt()}°. Straighten up! 🌟")
             isInRange = false // Reset the state after notification
         }
-        handler.postDelayed(notificationRunnable!!, notificationDelay * 1000L) // Delay in milliseconds
+        handler.postDelayed(sensorRunnable!!, notificationDelay * 1000L) // Delay in milliseconds
     }
 
     private fun showPostureNotification(message: String) {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val notification = androidx.core.app.NotificationCompat.Builder(context, "posture_notifications")
+        val notification = NotificationCompat.Builder(context, "posture_notifications")
             .setSmallIcon(R.drawable.ic_notification) // Set your notification icon here
             .setContentTitle("Posture Reminder")
             .setContentText(message)
-            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .build()
 
         notificationManager.notify(1, notification)
+    }
+
+    // New function to update the angle range
+    fun updateAngleRange(minAngle: Float, maxAngle: Float) {
+        this.angleRange = minAngle..maxAngle
+    }
+
+    // New function to update the notification delay
+    fun updateNotificationDelay(delay: Int) {
+        this.notificationDelay = delay
     }
 }
 
@@ -256,34 +313,25 @@ fun TiltSensorApp() {
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Slider for notification delay selection
-            Text(text = "Select Notification Delay: ${notificationDelay} seconds")
+            // Input for notification delay
+            Text(text = "Set Notification Delay: $notificationDelay seconds")
             Slider(
                 value = notificationDelay.toFloat(),
                 onValueChange = { notificationDelay = it.toInt() },
-                valueRange = 0f..300f, // 0 to 5 minutes (300 seconds)
-                steps = 300,
+                valueRange = 1f..120f,
+                steps = 119,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
-            // Reset button to set angles back to default values
             Button(onClick = {
-                minAngle = 20f
-                maxAngle = 60f
-                notificationDelay = 30 // Reset notification delay to default
-                viewModel.updateAngleRange(minAngle, maxAngle) // Update view model with default values
-                viewModel.updateNotificationDelay(notificationDelay) // Update view model with default delay
+                viewModel.updateAngleRange(minAngle, maxAngle)
+                viewModel.updateNotificationDelay(notificationDelay)
+                Toast.makeText(context, "Settings updated", Toast.LENGTH_SHORT).show()
             }) {
-                Text(text = "Reset to Default (20° - 60°) & 30 seconds")
+                Text("Update Settings")
             }
         }
-    }
-
-    // Update the angle range and notification delay in the view model
-    LaunchedEffect(minAngle, maxAngle, notificationDelay) {
-        viewModel.updateAngleRange(minAngle, maxAngle)
-        viewModel.updateNotificationDelay(notificationDelay)
     }
 }
