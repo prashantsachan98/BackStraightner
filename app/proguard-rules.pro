@@ -1,21 +1,57 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# ProGuard rules for Posture Guard
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep Compose runtime
+-keep class androidx.compose.** { *; }
+-keep interface androidx.compose.** { *; }
+-dontwarn androidx.compose.**
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep DataStore
+-keep class androidx.datastore.** { *; }
+-keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
+    <fields>;
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Kotlin Coroutines
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-keepclassmembers class kotlinx.coroutines.** {
+    volatile <fields>;
+}
+
+# Keep service classes
+-keep class * extends android.app.Service
+-keep class com.prashantsachan.postureguard.PostureService { *; }
+-keep class androidx.core.app.NotificationCompat { *; }
+
+# Keep Parcelable
+-keep class * implements android.os.Parcelable {
+    public static final ** CREATOR;
+}
+
+# Keep sensor listener
+-keep class * implements android.hardware.SensorEventListener {
+    public <methods>;
+}
+
+# Keep Navigation
+-keep class androidx.navigation.** { *; }
+-dontwarn androidx.navigation.**
+
+# Keep Material3
+-keep class androidx.compose.material3.** { *; }
+
+# Keep WorkManager (if used)
+-keep class androidx.work.** { *; }
+-keepclassmembers class androidx.work.impl.** { *; }
+-dontwarn androidx.work.**
+
+# Keep attributes for debugging
+-keepattributes SourceFile,LineNumberTable
+-keepattributes *Annotation*
+
+# Remove logging in release
+-assumenosideeffects class android.util.Log {
+    public static *** d(...);
+    public static *** v(...);
+    public static *** i(...);
+}

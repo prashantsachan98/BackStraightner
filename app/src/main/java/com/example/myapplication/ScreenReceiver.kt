@@ -1,10 +1,10 @@
-package com.example.myapplication
+package com.prashantsachan.postureguard
 
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.example.tiltsensor.PostureService
+import com.prashantsachan.postureguard.PostureService
 
 class ScreenReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {

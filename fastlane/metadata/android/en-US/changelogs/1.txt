@@ -1,0 +1,7 @@
+- Real-time posture monitoring
+- Customizable sensitivity
+- Daily statistics
+- Streak tracking
+- Completely offline
+- No ads or tracking
+- Free and open source

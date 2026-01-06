@@ -1,0 +1,30 @@
+Posture Guard - Real-time Posture Monitoring
+
+Posture Guard helps you maintain good posture while using your phone. Using your device's built-in accelerometer, it detects when you're slouching and shows a gentle reminder to straighten up.
+
+KEY FEATURES:
+• Real-time posture monitoring
+• Customizable sensitivity settings
+• Daily and weekly statistics
+• Streak tracking for motivation
+• Completely offline and private
+• No ads or tracking
+• Free and open source
+
+HOW IT WORKS:
+The app runs quietly in the background and monitors your device's angle. When it detects poor posture (device tilted too much), it shows a warning overlay that blocks the screen until you straighten up. This helps you build better posture habits over time.
+
+PRIVACY:
+• All data stored locally on your device
+• No internet connection required
+• No data collection or tracking
+• No third-party services
+• Fully open source
+
+CUSTOMIZATION:
+• Adjust angle sensitivity
+• Set check interval
+• View detailed statistics
+• Track your progress
+
+Perfect for anyone who spends time on their phone and wants to improve their posture and reduce neck strain.

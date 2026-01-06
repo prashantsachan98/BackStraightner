@@ -1,337 +1,821 @@
-package com.example.tiltsensor
+package com.prashantsachan.postureguard
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.*
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
+import android.content.*
 import android.content.pm.PackageManager
+import android.graphics.PixelFormat
 import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.Uri
 import android.os.*
+import android.provider.Settings
+import android.view.*
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.prashantsachan.postureguard.ui.theme.*
+import com.prashantsachan.postureguard.data.PostureDataManager
+import com.prashantsachan.postureguard.data.PostureStats
+import com.prashantsachan.postureguard.ui.dashboard.DashboardScreen
+import com.prashantsachan.postureguard.ui.onboarding.OnboardingScreen
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.sqrt
 
 class MainActivity : ComponentActivity() {
-
-    private val NOTIFICATION_PERMISSION_REQUEST_CODE = 101
+    private lateinit var dataManager: PostureDataManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        
+        // Enable edge-to-edge display
+        enableEdgeToEdge()
+        
+        dataManager = PostureDataManager(this)
 
-        // Request notification permission for Android 13+
+        // Only request notification permission
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            requestNotificationPermission()
-        } else {
-            createNotificationChannel()
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) 
+                != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                    this, 
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS), 
+                    100
+                )
+            }
         }
 
-        // Register receiver for screen on event
-        val screenOnReceiver = ScreenOnReceiver()
-        val filter = IntentFilter(Intent.ACTION_SCREEN_ON)
-        registerReceiver(screenOnReceiver, filter)
+        // Start service
+        startCustomService(Intent(this, PostureService::class.java))
 
-        setContent {
-            TiltSensorApp()
+        setContent { 
+            MyApplicationTheme {
+                AppNavigation(dataManager)
+            }
         }
     }
 
-    private fun requestNotificationPermission() {
-        if (ContextCompat.checkSelfPermission(
-                this, android.Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
-                NOTIFICATION_PERMISSION_REQUEST_CODE
-            )
+    private fun startCustomService(intent: Intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ContextCompat.startForegroundService(this, intent)
         } else {
-            createNotificationChannel()
+            applicationContext.startService(intent)
         }
+    }
+}
+
+sealed class Screen(val route: String) {
+    object Onboarding : Screen("onboarding")
+    object Dashboard : Screen("dashboard")
+    object Settings : Screen("settings")
+}
+
+@Composable
+fun AppNavigation(dataManager: PostureDataManager) {
+    val navController = rememberNavController()
+    val isOnboardingCompleted by dataManager.isOnboardingCompleted.collectAsState(initial = null)
+    
+    // Show loading until we know the onboarding status
+    if (isOnboardingCompleted == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center
+        ) {
+            // Simple loading without CircularProgressIndicator to avoid compatibility issues
+            Text(
+                text = "Loading...",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
+        return
+    }
+    
+    val startDestination = if (isOnboardingCompleted == true) {
+        Screen.Dashboard.route
+    } else {
+        Screen.Onboarding.route
+    }
+
+    NavHost(
+        navController = navController,
+        startDestination = startDestination
+    ) {
+        composable(Screen.Onboarding.route) {
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            
+            OnboardingScreen(
+                onComplete = {
+                    scope.launch {
+                        dataManager.setOnboardingCompleted(true)
+                        navController.navigate(Screen.Dashboard.route) {
+                            popUpTo(Screen.Onboarding.route) { inclusive = true }
+                        }
+                    }
+                }
+            )
+        }
+        
+        composable(Screen.Dashboard.route) {
+            val totalWarnings by dataManager.totalWarnings.collectAsState(initial = 0)
+            val todayWarnings by dataManager.todayWarnings.collectAsState(initial = 0)
+            val streakDays by dataManager.streakDays.collectAsState(initial = 0)
+            val bestStreak by dataManager.bestStreak.collectAsState(initial = 0)
+            val weeklyWarnings by dataManager.getWeeklyWarnings().collectAsState(initial = List(7) { 0 })
+            
+            val stats = PostureStats(
+                totalWarnings = totalWarnings,
+                todayWarnings = todayWarnings,
+                streakDays = streakDays,
+                bestStreak = bestStreak,
+                weeklyWarnings = weeklyWarnings
+            )
+            
+            DashboardScreen(
+                stats = stats,
+                onNavigateToSettings = {
+                    navController.navigate(Screen.Settings.route)
+                }
+            )
+        }
+        
+        composable(Screen.Settings.route) {
+            SettingsScreen(
+                dataManager = dataManager,
+                onNavigateBack = {
+                    navController.popBackStack()
+                }
+            )
+        }
+    }
+}
+
+class PostureService : Service(), SensorEventListener {
+    private lateinit var windowManager: WindowManager
+    private lateinit var blockingView: View
+    private lateinit var sensorManager: SensorManager
+    private lateinit var accelerometer: Sensor
+    private lateinit var handler: Handler
+    private lateinit var dataManager: PostureDataManager
+
+    private var isMonitoring = false
+    private var lastCheckTime = 0L
+    private val checkRunnable = Runnable { performPostureCheck() }
+    private val activeCheckRunnable = Runnable { performActiveCheck() }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        dataManager = PostureDataManager(this)
+        createNotificationChannel()
+        setupForegroundService()
+        setupOverlay()
+        setupSensorSystem()
+        handler = Handler(Looper.getMainLooper())
+        scheduleDelayedCheck()
+    }
+    
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Return START_STICKY to make service persistent
+        // Android will restart the service if it gets killed
+        return START_STICKY
+    }
+
+    private fun setupSensorSystem() {
+        sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
+        accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)!!
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                "posture_notifications",
-                "Posture Notifications",
-                NotificationManager.IMPORTANCE_HIGH
+            NotificationChannel(
+                "posture_channel",
+                "Posture Monitoring",
+                NotificationManager.IMPORTANCE_DEFAULT  // Changed from LOW to DEFAULT for persistence
             ).apply {
-                description = "Notifications for posture reminders"
-            }
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.createNotificationChannel(channel)
-        }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                createNotificationChannel()
-            } else {
-                Toast.makeText(this, "Notification permission is required for reminders.", Toast.LENGTH_SHORT).show()
+                description = "Monitoring device orientation for posture"
+                setShowBadge(false)
+                (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                    .createNotificationChannel(this)
             }
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        startPostureService()
-    }
-
-    private fun startPostureService() {
-        val serviceIntent = Intent(this, PostureService::class.java)
-        ContextCompat.startForegroundService(this, serviceIntent)
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        // Unregister the screen on receiver
-        val screenOnReceiver = ScreenOnReceiver()
-        unregisterReceiver(screenOnReceiver)
-    }
-}
-
-class ScreenOnReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_SCREEN_ON) {
-            val serviceIntent = Intent(context, PostureService::class.java)
-            ContextCompat.startForegroundService(context, serviceIntent)
-        }
-    }
-}
-
-class PostureService : Service() {
-
-    override fun onCreate() {
-        super.onCreate()
-        startForegroundService()
-    }
-
-    private fun startForegroundService() {
-        val notification = NotificationCompat.Builder(this, "posture_notifications")
-            .setContentTitle("Posture Monitoring")
-            .setContentText("Posture tracking is active")
-            .setSmallIcon(R.drawable.ic_notification) // Replace with your actual icon
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+    private fun setupForegroundService() {
+        // Create intent to open app when notification is tapped
+        val notificationIntent = Intent(this, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            notificationIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        
+        val notification = NotificationCompat.Builder(this, "posture_channel")
+            .setContentTitle("Posture Guard Active")
+            .setContentText("Monitoring your posture")
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(pendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setOngoing(true)  // Makes notification persistent
+            .setAutoCancel(false)  // Prevents dismissal
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
 
         startForeground(1, notification)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        return START_STICKY // Ensures the service restarts if killed
+    private fun setupOverlay() {
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        blockingView = createBlockingView()
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else
+                WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+
+        windowManager.addView(blockingView, params)
+        blockingView.visibility = View.GONE
     }
+
+    private fun createBlockingView(): View {
+        return FrameLayout(this).apply {
+            setBackgroundColor(0xE6000000.toInt())
+            isClickable = true
+            
+            val container = FrameLayout(context).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    gravity = Gravity.CENTER
+                    setMargins(48, 0, 48, 0)
+                }
+            }
+            
+            container.addView(TextView(context).apply {
+                text = "⚠️\n\nStraighten Your Posture!\n\nPlease hold your device upright to continue"
+                textSize = 20f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFFFFFFF.toInt())
+                setPadding(32, 48, 32, 48)
+                setBackgroundColor(0x40FF6B6B.toInt())
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            })
+            
+            addView(container)
+        }
+    }
+
+    private fun scheduleDelayedCheck() {
+        kotlinx.coroutines.GlobalScope.launch {
+            val delay = dataManager.delay.first()
+            handler.postDelayed(checkRunnable, delay * 1000L)
+        }
+    }
+
+    private fun performPostureCheck() {
+        sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL)
+    }
+
+    private fun performActiveCheck() {
+        if (isMonitoring) {
+            val rate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                SensorManager.SENSOR_DELAY_NORMAL
+            } else {
+                SensorManager.SENSOR_DELAY_FASTEST
+            }
+
+            sensorManager.registerListener(this, accelerometer, rate)
+        }
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type != Sensor.TYPE_ACCELEROMETER) return
+
+        if (!isMonitoring) {
+            handleInitialCheck(event)
+        } else {
+            handleActiveMonitoring(event)
+        }
+    }
+
+    private fun handleInitialCheck(event: SensorEvent) {
+        sensorManager.unregisterListener(this)
+        
+        kotlinx.coroutines.GlobalScope.launch {
+            val (pitch, roll) = calculateAngles(event)
+            val minAngle = dataManager.minAngle.first()
+            val maxAngle = dataManager.maxAngle.first()
+
+            if (checkAngles(pitch, roll, minAngle, maxAngle)) {
+                showOverlay()
+                startActiveMonitoring()
+                dataManager.incrementWarningCount()
+            } else {
+                scheduleDelayedCheck()
+            }
+        }
+    }
+
+    private fun handleActiveMonitoring(event: SensorEvent) {
+        if (System.currentTimeMillis() - lastCheckTime < 1000) return
+
+        lastCheckTime = System.currentTimeMillis()
+        
+        kotlinx.coroutines.GlobalScope.launch {
+            val (pitch, roll) = calculateAngles(event)
+            val minAngle = dataManager.minAngle.first()
+            val maxAngle = dataManager.maxAngle.first()
+
+            if (!checkAngles(pitch, roll, minAngle, maxAngle)) {
+                hideOverlay()
+                stopActiveMonitoring()
+                scheduleDelayedCheck()
+            }
+        }
+    }
+
+    private fun calculateAngles(event: SensorEvent): Pair<Float, Float> {
+        val x = event.values[0]
+        val y = event.values[1]
+        val z = event.values[2]
+
+        val pitch = Math.toDegrees(atan2(-x.toDouble(), sqrt(y * y + z * z).toDouble())).toFloat()
+        val roll = Math.toDegrees(atan2(y.toDouble(), z.toDouble())).toFloat()
+        return abs(pitch) to abs(roll)
+    }
+
+    private fun checkAngles(pitch: Float, roll: Float, minAngle: Float, maxAngle: Float): Boolean {
+        return pitch in minAngle..maxAngle || roll in minAngle..maxAngle
+    }
+
+    private fun startActiveMonitoring() {
+        isMonitoring = true
+        handler.post(activeCheckRunnable)
+    }
+
+    private fun stopActiveMonitoring() {
+        isMonitoring = false
+        sensorManager.unregisterListener(this)
+        handler.removeCallbacks(activeCheckRunnable)
+    }
+
+    private fun showOverlay() {
+        handler.post {
+            if (Settings.canDrawOverlays(this@PostureService)) {
+                blockingView.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun hideOverlay() {
+        handler.post {
+            blockingView.visibility = View.GONE
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        val serviceIntent = Intent(applicationContext, PostureService::class.java)
-        ContextCompat.startForegroundService(applicationContext, serviceIntent) // Restart the service
+        
+        // Restart the service when app is removed from recent apps
+        val restartServiceIntent = Intent(applicationContext, PostureService::class.java)
+        restartServiceIntent.setPackage(packageName)
+        
+        val restartServicePendingIntent = PendingIntent.getService(
+            applicationContext,
+            1,
+            restartServiceIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+        )
+        
+        val alarmManager = applicationContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarmManager.set(
+            AlarmManager.ELAPSED_REALTIME,
+            SystemClock.elapsedRealtime() + 1000,
+            restartServicePendingIntent
+        )
     }
 
-    override fun onBind(intent: Intent?): IBinder? {
-        return null
+    override fun onDestroy() {
+        handler.removeCallbacks(checkRunnable)
+        handler.removeCallbacks(activeCheckRunnable)
+        sensorManager.unregisterListener(this)
+        windowManager.removeView(blockingView)
+        super.onDestroy()
     }
 }
 
-class TiltSensorViewModel(
-    private val sensorManager: SensorManager,
-    private val context: Context
-) : ViewModel() {
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    dataManager: PostureDataManager,
+    onNavigateBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    private val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    var minAngle by remember { mutableStateOf(20f) }
+    var maxAngle by remember { mutableStateOf(60f) }
+    var delay by remember { mutableStateOf(30) }
+    var serviceRunning by remember { mutableStateOf(true) }
+    var showSavedAnimation by remember { mutableStateOf(false) }
+    var showStopServiceDialog by remember { mutableStateOf(false) }
+    var showStartServiceDialog by remember { mutableStateOf(false) }
 
-    var pitch by mutableStateOf(0f)
-        private set
-    var roll by mutableStateOf(0f)
-        private set
+    LaunchedEffect(Unit) {
+        minAngle = dataManager.minAngle.first()
+        maxAngle = dataManager.maxAngle.first()
+        delay = dataManager.delay.first()
+        serviceRunning = dataManager.serviceRunning.first()
+    }
 
-    private var angleRange = 20f..60f
-    private var notificationDelay = 30
-    private var isInRange = false
+    LaunchedEffect(showSavedAnimation) {
+        if (showSavedAnimation) {
+            kotlinx.coroutines.delay(2000)
+            showSavedAnimation = false
+        }
+    }
 
-    private var sensorListener: android.hardware.SensorEventListener? = null
-    private val handler = Handler(Looper.getMainLooper())
-    private var sensorRunnable: Runnable? = null
+    
+    if (showStopServiceDialog) {
+        AlertDialog(
+            onDismissRequest = { showStopServiceDialog = false },
+            title = { Text("Stop Monitoring Service") },
+            text = { Text("This will stop posture monitoring. You can restart it anytime from settings.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            dataManager.setServiceRunning(false)
+                            context.stopService(Intent(context, PostureService::class.java))
+                            serviceRunning = false
+                            showStopServiceDialog = false
+                            Toast.makeText(context, "Service stopped", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    Text("Stop", color = PostureBad)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopServiceDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+    
+    if (showStartServiceDialog) {
+        AlertDialog(
+            onDismissRequest = { showStartServiceDialog = false },
+            title = { Text("Start Monitoring Service") },
+            text = { Text("This will start posture monitoring and tracking.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            dataManager.setServiceRunning(true)
+                            val intent = Intent(context, PostureService::class.java)
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                context.startForegroundService(intent)
+                            } else {
+                                context.startService(intent)
+                            }
+                            serviceRunning = true
+                            showStartServiceDialog = false
+                            Toast.makeText(context, "Service started", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    Text("Start", color = PostureGood)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartServiceDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
-    init {
-        sensorListener = object : android.hardware.SensorEventListener {
-            override fun onSensorChanged(event: android.hardware.SensorEvent?) {
-                if (event?.sensor?.type == Sensor.TYPE_ACCELEROMETER) {
-                    val x = event.values[0]
-                    val y = event.values[1]
-                    val z = event.values[2]
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onNavigateBack) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            )
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Consolidated Monitoring Preferences Card
+            SettingsCard(
+                title = "Monitoring Preferences",
+                icon = Icons.Default.Settings
+            ) {
+                SettingSlider(
+                    label = "Minimum Angle",
+                    value = minAngle,
+                    onValueChange = { if (it <= maxAngle) minAngle = it },
+                    valueRange = 0f..90f,
+                    icon = Icons.Default.KeyboardArrowDown,
+                    valueText = "${minAngle.toInt()}°"
+                )
 
-                    pitch = Math.toDegrees(
-                        atan2((-x).toDouble(), sqrt(y * y + z * z.toDouble()))
-                    ).toFloat()
+                Spacer(Modifier.height(16.dp))
 
-                    roll = Math.toDegrees(
-                        atan2(y.toDouble(), z.toDouble())
-                    ).toFloat()
+                SettingSlider(
+                    label = "Maximum Angle",
+                    value = maxAngle,
+                    onValueChange = { if (it >= minAngle) maxAngle = it },
+                    valueRange = 0f..90f,
+                    icon = Icons.Default.KeyboardArrowUp,
+                    valueText = "${maxAngle.toInt()}°"
+                )
+                
+                Divider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                )
+                
+                SettingSlider(
+                    label = "Check Interval",
+                    value = delay.toFloat(),
+                    onValueChange = { delay = it.toInt() },
+                    valueRange = 1f..120f,
+                    icon = Icons.Default.DateRange,
+                    valueText = "${delay}s"
+                )
+            }
 
-                    // Check posture angles
-                    checkPosture(abs(pitch), abs(roll))
+            // Save Button
+            Button(
+                onClick = {
+                    scope.launch {
+                        dataManager.saveSettings(minAngle, maxAngle, delay)
+                        showSavedAnimation = true
+                        Toast.makeText(context, "Settings saved!", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Save Changes",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            
+            // Stop/Start Service Button
+            OutlinedButton(
+                onClick = { 
+                    if (serviceRunning) {
+                        showStopServiceDialog = true
+                    } else {
+                        showStartServiceDialog = true
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = if (serviceRunning) PostureWarning else PostureGood
+                ),
+                border = BorderStroke(1.5.dp, if (serviceRunning) PostureWarning else PostureGood)
+            ) {
+                Icon(
+                    imageVector = if (serviceRunning) Icons.Default.Close else Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (serviceRunning) "Stop Service" else "Start Service",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            // Success Animation
+            AnimatedVisibility(
+                visible = showSavedAnimation,
+                enter = fadeIn() + scaleIn(),
+                exit = fadeOut() + scaleOut()
+            ) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = PostureGood.copy(alpha = 0.1f)
+                    ),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = PostureGood,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "Settings saved successfully!",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = PostureGood,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+            Spacer(Modifier.height(16.dp))
         }
-    }
-
-    fun startListening(context: Context?) {
-        context?.let {
-            sensorManager.registerListener(sensorListener, accelerometer, SensorManager.SENSOR_DELAY_NORMAL)
-        }
-    }
-
-    fun stopListening() {
-        sensorManager.unregisterListener(sensorListener)
-        sensorRunnable?.let { handler.removeCallbacks(it) } // Remove any pending notifications
-    }
-
-    private fun checkPosture(pitchAngle: Float, rollAngle: Float) {
-        if ((pitchAngle in angleRange) || (rollAngle in angleRange)) {
-            if (!isInRange) {
-                isInRange = true
-                startNotificationTimer()
-            }
-        } else {
-            isInRange = false
-            sensorRunnable?.let { handler.removeCallbacks(it) } // Stop the timer if out of range
-        }
-    }
-
-    private fun startNotificationTimer() {
-        sensorRunnable = Runnable {
-            showPostureNotification("Hey! Your phone is tilted at ~${pitch.toInt()}°. Straighten up! 🌟")
-            isInRange = false // Reset the state after notification
-        }
-        handler.postDelayed(sensorRunnable!!, notificationDelay * 1000L) // Delay in milliseconds
-    }
-
-    private fun showPostureNotification(message: String) {
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val notification = NotificationCompat.Builder(context, "posture_notifications")
-            .setSmallIcon(R.drawable.ic_notification) // Set your notification icon here
-            .setContentTitle("Posture Reminder")
-            .setContentText(message)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .build()
-
-        notificationManager.notify(1, notification)
-    }
-
-    // New function to update the angle range
-    fun updateAngleRange(minAngle: Float, maxAngle: Float) {
-        this.angleRange = minAngle..maxAngle
-    }
-
-    // New function to update the notification delay
-    fun updateNotificationDelay(delay: Int) {
-        this.notificationDelay = delay
     }
 }
 
 @Composable
-fun TiltSensorApp() {
-    val context = LocalContext.current
-    val sensorManager = remember {
-        context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    }
-
-    val viewModel = viewModel { TiltSensorViewModel(sensorManager, context) }
-    var minAngle by remember { mutableStateOf(20f) }
-    var maxAngle by remember { mutableStateOf(60f) }
-    var notificationDelay by remember { mutableStateOf(30) } // Default 30 seconds
-
-    // Start listening to the sensor when the screen is on
-    DisposableEffect(Unit) {
-        viewModel.startListening(context)
-        onDispose { viewModel.stopListening() }
-    }
-
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+fun SettingsCard(
+    title: String,
+    icon: ImageVector,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .fillMaxWidth()
+                .padding(24.dp)
         ) {
             Text(
-                text = "Posture Reminder",
-                style = MaterialTheme.typography.headlineMedium
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(bottom = 20.dp)
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            
+            content()
+        }
+    }
+}
 
-            // Slider for minimum angle selection
-            Text(text = "Select Minimum Angle: ${minAngle.toInt()}°")
-            Slider(
-                value = minAngle,
-                onValueChange = { if (it <= maxAngle) minAngle = it },
-                valueRange = 0f..90f,
-                steps = 90,
-                modifier = Modifier.fillMaxWidth()
+@Composable
+fun SettingSlider(
+    label: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    icon: ImageVector,
+    valueText: String
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Slider for maximum angle selection
-            Text(text = "Select Maximum Angle: ${maxAngle.toInt()}°")
-            Slider(
-                value = maxAngle,
-                onValueChange = { if (it >= minAngle) maxAngle = it },
-                valueRange = 0f..90f,
-                steps = 90,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Input for notification delay
-            Text(text = "Set Notification Delay: $notificationDelay seconds")
-            Slider(
-                value = notificationDelay.toFloat(),
-                onValueChange = { notificationDelay = it.toInt() },
-                valueRange = 1f..120f,
-                steps = 119,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            Button(onClick = {
-                viewModel.updateAngleRange(minAngle, maxAngle)
-                viewModel.updateNotificationDelay(notificationDelay)
-                Toast.makeText(context, "Settings updated", Toast.LENGTH_SHORT).show()
-            }) {
-                Text("Update Settings")
+            
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
             }
         }
+        
+        Spacer(Modifier.height(12.dp))
+        
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = (valueRange.endInclusive - valueRange.start).toInt() - 1,
+            modifier = Modifier.fillMaxWidth(),
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+        )
     }
 }

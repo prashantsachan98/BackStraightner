@@ -1,4 +1,4 @@
-//package com.example.tiltsensor
+//package com.prashantsachan.postureguard
 //
 //import BootReceiver
 //import android.app.*
