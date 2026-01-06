@@ -20,6 +20,7 @@ class PostureDataManager(private val context: Context) {
         private val DELAY_KEY = intPreferencesKey("delay")
         private val BLOCKING_ENABLED_KEY = booleanPreferencesKey("blocking_enabled")
         private val SERVICE_RUNNING_KEY = booleanPreferencesKey("service_running")
+        private val AGGRESSIVE_VIBRATION_KEY = booleanPreferencesKey("aggressive_vibration")
         
         // Statistics Keys
         private val TOTAL_WARNINGS_KEY = intPreferencesKey("total_warnings")
@@ -57,6 +58,12 @@ class PostureDataManager(private val context: Context) {
             preferences[SERVICE_RUNNING_KEY] = running
         }
     }
+
+    suspend fun setAggressiveVibration(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[AGGRESSIVE_VIBRATION_KEY] = enabled
+        }
+    }
     
     val minAngle: Flow<Float> = context.dataStore.data.map { preferences ->
         preferences[MIN_ANGLE_KEY] ?: 20f
@@ -76,6 +83,10 @@ class PostureDataManager(private val context: Context) {
     
     val serviceRunning: Flow<Boolean> = context.dataStore.data.map { preferences ->
         preferences[SERVICE_RUNNING_KEY] ?: true
+    }
+
+    val aggressiveVibration: Flow<Boolean> = context.dataStore.data.map { preferences ->
+        preferences[AGGRESSIVE_VIBRATION_KEY] ?: false
     }
     
     // Statistics

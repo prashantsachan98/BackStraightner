@@ -23,6 +23,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import kotlin.math.acos
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -201,6 +202,7 @@ class PostureService : Service(), SensorEventListener {
     private lateinit var accelerometer: Sensor
     private lateinit var handler: Handler
     private lateinit var dataManager: PostureDataManager
+    private lateinit var vibrator: Vibrator
 
     private var isMonitoring = false
     private var lastCheckTime = 0L
@@ -216,6 +218,7 @@ class PostureService : Service(), SensorEventListener {
         setupForegroundService()
         setupOverlay()
         setupSensorSystem()
+        setupVibrator()
         handler = Handler(Looper.getMainLooper())
         scheduleDelayedCheck()
     }
@@ -229,6 +232,16 @@ class PostureService : Service(), SensorEventListener {
     private fun setupSensorSystem() {
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
         accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)!!
+    }
+
+    private fun setupVibrator() {
+        vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vibratorManager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+            vibratorManager.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        }
     }
 
     private fun createNotificationChannel() {
@@ -364,7 +377,8 @@ class PostureService : Service(), SensorEventListener {
             val maxAngle = dataManager.maxAngle.first()
 
             if (checkAngles(pitch, roll, minAngle, maxAngle)) {
-                showOverlay()
+                val aggressive = dataManager.aggressiveVibration.first()
+                showOverlay(aggressive)
                 startActiveMonitoring()
                 dataManager.incrementWarningCount()
             } else {
@@ -416,10 +430,11 @@ class PostureService : Service(), SensorEventListener {
         handler.removeCallbacks(activeCheckRunnable)
     }
 
-    private fun showOverlay() {
+    private fun showOverlay(aggressive: Boolean) {
         handler.post {
             if (Settings.canDrawOverlays(this@PostureService)) {
                 blockingView.visibility = View.VISIBLE
+                startVibration(aggressive)
             }
         }
     }
@@ -427,7 +442,34 @@ class PostureService : Service(), SensorEventListener {
     private fun hideOverlay() {
         handler.post {
             blockingView.visibility = View.GONE
+            stopVibration()
         }
+    }
+    
+    private fun startVibration(aggressive: Boolean) {
+        if (aggressive) {
+            // Continuous heavy vibration: Wait 0, Vibrate 500, Sleep 200...
+            val pattern = longArrayOf(0, 500, 200) 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // 0 means repeat at index 0
+                vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(pattern, 0)
+            }
+        } else {
+            // Single short vibration when appearing
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(200)
+            }
+        }
+    }
+
+    private fun stopVibration() {
+        vibrator.cancel()
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -476,15 +518,51 @@ fun SettingsScreen(
     var maxAngle by remember { mutableStateOf(60f) }
     var delay by remember { mutableStateOf(30) }
     var serviceRunning by remember { mutableStateOf(true) }
+    var aggressiveVibration by remember { mutableStateOf(false) }
     var showSavedAnimation by remember { mutableStateOf(false) }
     var showStopServiceDialog by remember { mutableStateOf(false) }
     var showStartServiceDialog by remember { mutableStateOf(false) }
+    
+    // Live angle state
+    var currentLiveAngle by remember { mutableStateOf(0f) }
 
     LaunchedEffect(Unit) {
         minAngle = dataManager.minAngle.first()
         maxAngle = dataManager.maxAngle.first()
         delay = dataManager.delay.first()
         serviceRunning = dataManager.serviceRunning.first()
+        aggressiveVibration = dataManager.aggressiveVibration.first()
+    }
+    
+    // Sensor listener for live angle
+    DisposableEffect(Unit) {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                event?.let {
+                    if (it.sensor.type == Sensor.TYPE_ACCELEROMETER) {
+                        val z = it.values[2]
+                        // Simple clamp for acos domain
+                        val zClamped = z.coerceIn(-9.81f, 9.81f)
+                        val rawAngle = Math.toDegrees(kotlin.math.acos(zClamped / 9.81).toDouble()).toFloat()
+                        if (!rawAngle.isNaN()) {
+                             currentLiveAngle = rawAngle
+                        }
+                    }
+                }
+            }
+            override fun onAccuracyChanged(p0: Sensor?, p1: Int) {}
+        }
+
+        if (accelerometer != null) {
+            sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
+        }
+        
+        onDispose {
+            sensorManager.unregisterListener(listener)
+        }
     }
 
     LaunchedEffect(showSavedAnimation) {
@@ -532,15 +610,22 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         scope.launch {
+                            dataManager.saveSettings(minAngle, maxAngle, delay)
                             dataManager.setServiceRunning(true)
+                            dataManager.setAggressiveVibration(aggressiveVibration)
+                            
+                            // Start/Restart service to apply changes immediately
                             val intent = Intent(context, PostureService::class.java)
+                            intent.action = "UPDATE_SETTINGS"
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 context.startForegroundService(intent)
                             } else {
                                 context.startService(intent)
                             }
+                            
                             serviceRunning = true
                             showStartServiceDialog = false
+                            showSavedAnimation = true
                             Toast.makeText(context, "Service started", Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -596,6 +681,43 @@ fun SettingsScreen(
                 title = "Monitoring Preferences",
                 icon = Icons.Default.Settings
             ) {
+                // Live Angle Indicator
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 24.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "Live Phone Angle",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${currentLiveAngle.toInt()}°",
+                        style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (currentLiveAngle >= minAngle && currentLiveAngle <= maxAngle) 
+                            PostureBad 
+                        else 
+                            PostureGood
+                    )
+                    Text(
+                        text = if (currentLiveAngle >= minAngle && currentLiveAngle <= maxAngle) "Poor Posture" else "Good Posture",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (currentLiveAngle >= minAngle && currentLiveAngle <= maxAngle) 
+                            PostureBad 
+                        else 
+                            PostureGood
+                    )
+                }
+
                 SettingSlider(
                     label = "Minimum Angle",
                     value = minAngle,
@@ -637,6 +759,41 @@ fun SettingsScreen(
                     icon = Icons.Default.DateRange,
                     valueText = "${delay}s"
                 )
+                
+                Divider(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                )
+                
+                // Aggressive Vibration Toggle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Aggressive Vibration",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Vibrate continuously until you sit straight",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = aggressiveVibration,
+                        onCheckedChange = { aggressiveVibration = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.primary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primaryContainer
+                        )
+                    )
+                }
             }
 
             // Save Button
@@ -644,6 +801,19 @@ fun SettingsScreen(
                 onClick = {
                     scope.launch {
                         dataManager.saveSettings(minAngle, maxAngle, delay)
+                        dataManager.setAggressiveVibration(aggressiveVibration)
+                        
+                        // Restart service to apply settings if running
+                        if (serviceRunning) {
+                             val intent = Intent(context, PostureService::class.java)
+                             intent.action = "UPDATE_SETTINGS"
+                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                 context.startForegroundService(intent)
+                             } else {
+                                 context.startService(intent)
+                             }
+                        }
+                        
                         showSavedAnimation = true
                         Toast.makeText(context, "Settings saved!", Toast.LENGTH_SHORT).show()
                     }
