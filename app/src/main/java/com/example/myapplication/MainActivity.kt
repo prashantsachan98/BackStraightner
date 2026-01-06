@@ -599,8 +599,11 @@ fun SettingsScreen(
                 SettingSlider(
                     label = "Minimum Angle",
                     value = minAngle,
-                    onValueChange = { if (it <= maxAngle) minAngle = it },
-                    valueRange = 0f..90f,
+                    onValueChange = { 
+                        // Ensure safe range 10-70 and min <= max
+                        if (it in 10f..70f && it <= maxAngle) minAngle = it 
+                    },
+                    valueRange = 10f..70f,
                     icon = Icons.Default.KeyboardArrowDown,
                     valueText = "${minAngle.toInt()}°"
                 )
@@ -610,8 +613,11 @@ fun SettingsScreen(
                 SettingSlider(
                     label = "Maximum Angle",
                     value = maxAngle,
-                    onValueChange = { if (it >= minAngle) maxAngle = it },
-                    valueRange = 0f..90f,
+                    onValueChange = { 
+                        // Ensure safe range 10-70 and max >= min
+                        if (it in 10f..70f && it >= minAngle) maxAngle = it 
+                    },
+                    valueRange = 10f..70f,
                     icon = Icons.Default.KeyboardArrowUp,
                     valueText = "${maxAngle.toInt()}°"
                 )
