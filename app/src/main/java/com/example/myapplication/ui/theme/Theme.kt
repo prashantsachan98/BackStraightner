@@ -11,58 +11,60 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 private val DarkColorScheme = darkColorScheme(
     primary = PrimaryDark,
-    onPrimary = Color(0xFF003D33),
-    primaryContainer = PrimaryVariantDark,
-    onPrimaryContainer = Color(0xFFB2DFDB),
+    onPrimary = Color(0xFF1E120D),
+    primaryContainer = PrimaryContainerDark,
+    onPrimaryContainer = PrimaryDark,
     secondary = SecondaryDark,
-    onSecondary = Color(0xFF381E72),
-    secondaryContainer = SecondaryVariantDark,
-    onSecondaryContainer = Color(0xFFE1BEE7),
+    onSecondary = Color(0xFF1E1610),
+    secondaryContainer = SecondaryContainerDark,
+    onSecondaryContainer = SecondaryDark,
     tertiary = PostureGood,
-    onTertiary = Color(0xFF003300),
+    onTertiary = Color(0xFF102013),
     error = ErrorDark,
-    onError = Color(0xFF690005),
+    onError = Color(0xFF2E1212),
     background = BackgroundDark,
     onBackground = TextPrimaryDark,
     surface = SurfaceDark,
     onSurface = TextPrimaryDark,
-    surfaceVariant = Color(0xFF2C2C2C),
-    onSurfaceVariant = TextSecondaryDark
+    surfaceVariant = SurfaceMutedDark,
+    onSurfaceVariant = TextSecondaryDark,
+    outline = OutlineSubtleDark,
+    outlineVariant = OutlineSubtleDark
 )
 
 private val LightColorScheme = lightColorScheme(
     primary = Primary,
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFB2DFDB),
-    onPrimaryContainer = Color(0xFF00251A),
+    onPrimary = Color(0xFFFFFDFA),
+    primaryContainer = PrimaryContainer,
+    onPrimaryContainer = PrimaryVariant,
     secondary = Secondary,
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE1BEE7),
-    onSecondaryContainer = Color(0xFF21005D),
+    onSecondary = Color(0xFFFFFDFA),
+    secondaryContainer = SecondaryContainer,
+    onSecondaryContainer = TextPrimary,
     tertiary = PostureGood,
-    onTertiary = Color(0xFFFFFFFF),
+    onTertiary = Color(0xFFFFFDFA),
     error = Error,
-    onError = Color(0xFFFFFFFF),
+    onError = Color(0xFFFFFDFA),
     background = Background,
     onBackground = TextPrimary,
     surface = Surface,
     onSurface = TextPrimary,
-    surfaceVariant = Color(0xFFF0F0F0),
-    onSurfaceVariant = TextSecondary
+    surfaceVariant = SurfaceMuted,
+    onSurfaceVariant = TextSecondary,
+    outline = OutlineSubtle,
+    outlineVariant = OutlineSubtle
 )
 
 @Composable
 fun MyApplicationTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = false, // Disabled to use our custom colors
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
@@ -78,8 +80,8 @@ fun MyApplicationTheme(
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
-            window.statusBarColor = colorScheme.background.toArgb()
             WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
+            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
         }
     }
 

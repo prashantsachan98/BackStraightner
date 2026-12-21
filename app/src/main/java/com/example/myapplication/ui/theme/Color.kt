@@ -2,43 +2,46 @@ package com.prashantsachan.postureguard.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Minimal Warm Theme - Inspired by Modern Finance Apps
-// Light Theme Colors - Warm & Minimal
-val Primary = Color(0xFFD97757) // Warm Terracotta
-val PrimaryVariant = Color(0xFFC96543) // Deep Terracotta
-val Secondary = Color(0xFFE8A87C) // Soft Peach
-val SecondaryVariant = Color(0xFFD89563) // Deep Peach
+// Minimal Warm Editorial Palette
+// Light Mode - Serene Cream & Muted Terracotta
+val Primary = Color(0xFFC96A4B) // Muted Terracotta
+val PrimaryVariant = Color(0xFFB55638) // Deep Terracotta
+val PrimaryContainer = Color(0xFFF3E2DA) // Soft Blush Clay
+val Secondary = Color(0xFFD99A73) // Warm Sand Peach
+val SecondaryVariant = Color(0xFFC4835C)
+val SecondaryContainer = Color(0xFFF5E9DF)
 
-val Background = Color(0xFFF5F0EB) // Warm Off-White
-val Surface = Color(0xFFFFFBF7) // Creamy White
-val Error = Color(0xFFE57373) // Soft Red
+val Background = Color(0xFFF7F3EE) // Soft Warm Linen
+val Surface = Color(0xFFFFFDFA) // Pure Warm White
+val SurfaceMuted = Color(0xFFF0EAE2) // Tonal Warm Chip/Track
+val OutlineSubtle = Color(0xFFE7DFD5) // Hairline Card Border
+val Error = Color(0xFFC86464) // Muted Dusty Rose
 
-// Dark Theme Colors - Warm Dark
-val PrimaryDark = Color(0xFFE8A87C) // Soft Peach (lighter for dark mode)
-val PrimaryVariantDark = Color(0xFFD97757) // Terracotta
-val SecondaryDark = Color(0xFFD89563) // Deep Peach
-val SecondaryVariantDark = Color(0xFFC96543) // Deep Terracotta
+// Dark Mode - Calm Espresso Charcoal
+val PrimaryDark = Color(0xFFE08C6D) // Soft Warm Clay
+val PrimaryVariantDark = Color(0xFFC96A4B)
+val PrimaryContainerDark = Color(0xFF3A2821)
+val SecondaryDark = Color(0xFFD7A07B)
+val SecondaryVariantDark = Color(0xFFB8805B)
+val SecondaryContainerDark = Color(0xFF332820)
 
-val BackgroundDark = Color(0xFF1C1410) // Warm Dark Brown
-val SurfaceDark = Color(0xFF2D2419) // Elevated Warm Dark
-val ErrorDark = Color(0xFFEF9A9A) // Soft Pink-Red
+val BackgroundDark = Color(0xFF151210) // Deep Warm Charcoal
+val SurfaceDark = Color(0xFF1F1B17) // Elevated Warm Surface
+val SurfaceMutedDark = Color(0xFF2B2520)
+val OutlineSubtleDark = Color(0xFF2F2923)
+val ErrorDark = Color(0xFFE28A8A)
 
-// Accent Colors - Warm Tones
-val Success = Color(0xFF81C784) // Soft Green
-val Warning = Color(0xFFFFB74D) // Warm Orange
-val Info = Color(0xFF64B5F6) // Soft Blue
+// Semantic Status Colors
+val Success = Color(0xFF6B9B74) // Calm Sage
+val Warning = Color(0xFFD4924A) // Warm Amber
+val Info = Color(0xFF6B8FB5) // Muted Slate Blue
 
-// Gradient Colors - Warm Gradient
-val GradientStart = Color(0xFFD97757) // Terracotta
-val GradientEnd = Color(0xFFC96543) // Deep Terracotta
+val PostureGood = Success
+val PostureBad = Error
+val PostureWarning = Warning
 
-// Posture Status Colors - Warm & Minimal
-val PostureGood = Color(0xFF81C784) // Soft Green
-val PostureBad = Color(0xFFE57373) // Soft Red
-val PostureWarning = Color(0xFFFFB74D) // Warm Orange
-
-// Text Colors - Warm Neutrals
-val TextPrimary = Color(0xFF2D2419)
-val TextSecondary = Color(0xFF8B7E74)
-val TextPrimaryDark = Color(0xFFF5F0EB)
-val TextSecondaryDark = Color(0xFFB8ADA3)
+// Neutral Typography
+val TextPrimary = Color(0xFF26201B)
+val TextSecondary = Color(0xFF7B7066)
+val TextPrimaryDark = Color(0xFFF2ECE6)
+val TextSecondaryDark = Color(0xFFA69B91)

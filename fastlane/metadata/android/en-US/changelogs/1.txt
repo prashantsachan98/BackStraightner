@@ -1,7 +1,9 @@
-- Real-time posture monitoring
-- Customizable sensitivity
-- Daily statistics
-- Streak tracking
-- Completely offline
-- No ads or tracking
-- Free and open source
+Initial F-Droid release (1.0.0):
+- Battery-friendly single-shot posture monitoring (pauses on screen off/lock)
+- Grace period double-check & emergency 5-minute snooze on overlay
+- Quick Pause from dashboard, notification, and Quick Settings Tile
+- Quiet hours, pocket mode, and optional aggressive vibration
+- Daily goals, streak & best streak tracking, and 7-day chart
+- Optional silent evening summary & safe gated angle calibration
+- Minimalist redesign with custom vector icons
+- 100% offline, GPL-3.0

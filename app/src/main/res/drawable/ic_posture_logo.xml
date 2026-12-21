@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- In-app brand mark matching adaptive launcher icon -->
+    <path
+        android:pathData="M24,6L24,42"
+        android:strokeColor="#33C96A4B"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#C96A4B"
+        android:pathData="M24,11.5m-4.6,0a4.6,4.6 0,1 1,9.2 0a4.6,4.6 0,1 1,-9.2 0" />
+    <path
+        android:pathData="M11.5,26.5C15.2,21.2 19.3,19.4 24,19.4C28.7,19.4 32.8,21.2 36.5,26.5"
+        android:strokeColor="#C96A4B"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M24,19.4C22,25 26,30 24,35.8"
+        android:strokeColor="#C96A4B"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M14.5,40.5C18.5,42.8 29.5,42.8 33.5,40.5"
+        android:strokeColor="#99C96A4B"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round" />
+</vector>

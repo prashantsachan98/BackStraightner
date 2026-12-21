@@ -4,23 +4,23 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Minimal spine notification icon -->
+    <!-- Monochrome minimalist posture emblem for status bar & Quick Settings Tile -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M11,4 h2 v16 h-2 z" />
+        android:pathData="M12,5.6m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M12,4 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+        android:pathData="M5.5,13.2C7.4,10.5 9.6,9.5 12,9.5C14.4,9.5 16.6,10.5 18.5,13.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M12,9 m-1.5,0 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0" />
+        android:pathData="M12,9.5C11,12.4 13,15 12,18"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M12,12 m-1.5,0 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M12,15 m-1.5,0 a1.5,1.5 0 1,0 3,0 a1.5,1.5 0 1,0 -3,0" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M12,20 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+        android:pathData="M7.5,20.2C9.5,21.2 14.5,21.2 16.5,20.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
 </vector>

@@ -21,24 +21,25 @@
 
 ## ✨ Features
 
-### 📊 Dashboard
-- **Today's Status**: Real-time posture health indicator
-- **Statistics Grid**: Total and weekly warning counts
-- **Weekly Trend Chart**: Visual representation of last 7 days
-- **Streak Tracker**: Current and best streak counters
+### Dashboard & Quick Controls
+- **Today's Status & Daily Goal**: Live status indicator, warning count, and daily goal progress
+- **Quick Pause / Snooze**: Pause for 15m, 30m, or 1h from the dashboard, notification, or Quick Settings Tile
+- **Statistics**: Total, weekly, current streak, and personal best streak
+- **Level Tiers & 7-Day Chart**: Progress tiers (`Novice` → `Legend`) and chronological weekly bar chart
 
-### 💾 Privacy-First
-- **100% Offline**: No internet connection required
-- **Local Storage**: All data stored on your device
-- **No Tracking**: Zero analytics or data collection
-- **No Ads**: Completely ad-free experience
-- **Open Source**: Fully transparent code
+### Privacy-First & Low Battery
+- **100% Offline**: No `INTERNET` permission, no analytics, no ads
+- **Minimal Battery**: Pauses automatically when the screen is off/locked, single-shot sensor sampling, and cached settings
+- **Grace Period & Anti-Lockout**: Double-check before warning (`0–5s`), emergency **Snooze 5 min** on the overlay, and safe angle limits
+- **Open Source**: GPL-3.0-or-later
 
-### ⚙️ Customizable Settings
-- **Minimum Angle**: Lower threshold (0-90°)
-- **Maximum Angle**: Upper threshold (0-90°)
-- **Check Interval**: Time between checks (1-120s)
-- **Service Control**: Start/stop monitoring
+### Customizable Settings
+- **Check Interval**: `1–120s` (default `30s`)
+- **Grace Period**: `0–5s` (default `3s`)
+- **Quiet Hours**: Overnight-safe automatic pause schedule
+- **Pocket Mode & Vibration**: Proximity sensor pause and optional continuous vibration
+- **Daily Goal & Evening Summary**: Optional silent daily recap around 8 PM
+- **Advanced Angle Calibration**: Warning-gated sliders enforcing `15°–65°` (`5°–45°` span)
 
 ### 🎨 Modern UI/UX
 - Material Design 3
@@ -77,11 +78,11 @@ cd BackStraightner
 ```
 
 ### Permissions Required
-- `POST_NOTIFICATIONS` - For foreground service notification (Android 13+)
-- `SYSTEM_ALERT_WINDOW` - For overlay warning screen
-- `FOREGROUND_SERVICE` - For background monitoring
-- `RECEIVE_BOOT_COMPLETED` - To restart service after reboot
-- `SCHEDULE_EXACT_ALARM` - For service persistence
+- `POST_NOTIFICATIONS` - For the silent foreground service notification (Android 13+) and optional evening summary
+- `SYSTEM_ALERT_WINDOW` - For the optional blocking overlay reminder
+- `FOREGROUND_SERVICE` & `FOREGROUND_SERVICE_SPECIAL_USE` - For low-battery background monitoring
+- `RECEIVE_BOOT_COMPLETED` - To restart monitoring after reboot
+- `VIBRATE` - For posture alert vibrations
 
 ## 📖 How It Works
 
@@ -105,11 +106,10 @@ cd BackStraightner
 ## 📦 Dependencies
 
 All dependencies are from official Android/Google repositories:
-- Jetpack Compose (UI)
+- Jetpack Compose (UI & Foundation HorizontalPager)
 - Material3 (Design)
 - Navigation Compose (Navigation)
-- DataStore (Local storage)
-- Accompanist Pager (Onboarding)
+- DataStore Preferences (Local storage)
 - Lifecycle Components
 
 No proprietary or closed-source dependencies.

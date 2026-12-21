@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Minimal pocket shield icon -->
+    <path
+        android:pathData="M5.5,5.5h13v7.2c0,4 -2.9,6.8 -6.5,7.8c-3.6,-1 -6.5,-3.8 -6.5,-7.8z"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M5.5,9.5L18.5,9.5"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
+</vector>

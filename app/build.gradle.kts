@@ -28,13 +28,21 @@ android {
         buildConfig = true
     }
 
+    dependenciesInfo {
+        // Omit encrypted Google Play dependency metadata block for F-Droid & reproducible builds
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    val keystorePropertiesFile = rootProject.file("keystore.properties")
+    val hasReleaseKeystore = keystorePropertiesFile.exists()
+
     signingConfigs {
-        create("release") {
-            val keystorePropertiesFile = rootProject.file("keystore.properties")
-            if (keystorePropertiesFile.exists()) {
+        if (hasReleaseKeystore) {
+            create("release") {
                 val keystoreProperties = Properties()
                 keystoreProperties.load(FileInputStream(keystorePropertiesFile))
-                
+
                 storeFile = file(keystoreProperties["storeFile"] as String)
                 storePassword = keystoreProperties["storePassword"] as String
                 keyAlias = keystoreProperties["keyAlias"] as String
@@ -45,7 +53,9 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -60,10 +70,6 @@ android {
         }
     }
 
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.8"
-    }
-
     kotlin {
         jvmToolchain(17)
     }
@@ -71,7 +77,7 @@ android {
 
 dependencies {
 
-    implementation(platform("androidx.compose:compose-bom:2024.01.00"))
+    implementation(platform(libs.androidx.compose.bom))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.runtime:runtime")
@@ -84,17 +90,13 @@ dependencies {
     // DataStore for persistent storage
     implementation("androidx.datastore:datastore-preferences:1.0.0")
     
-    // Accompanist for Pager (onboarding)
-    implementation("com.google.accompanist:accompanist-pager:0.32.0")
-    implementation("com.google.accompanist:accompanist-pager-indicators:0.32.0")
-    
     // Lifecycle
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
     
-    implementation(libs.androidx.monitor)
     // JUnit for unit testing
     testImplementation("junit:junit:4.13.2")
     // AndroidX Test libraries for instrumentation testing
+    androidTestImplementation(libs.androidx.monitor)
     androidTestImplementation("androidx.test.ext:junit:1.1.5") // For Android instrumentation tests
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1") // For UI testing
 

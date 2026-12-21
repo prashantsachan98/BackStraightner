@@ -1,1 +1,1 @@
-Monitor your posture and build healthy habits with real-time sensor-based detection
+Offline posture monitor with tilt reminders, daily goals, and streak tracking.
