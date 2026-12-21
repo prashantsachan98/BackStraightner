@@ -6,7 +6,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
@@ -158,14 +157,10 @@ fun SettingsScreen(
         }
 
         if (startOrUpdateService) {
-            val intent = Intent(context, PostureService::class.java).apply {
+            PostureService.startSafe(
+                context = context,
                 action = PostureService.ACTION_UPDATE_SETTINGS
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            )
         }
         showSavedBanner = true
     }

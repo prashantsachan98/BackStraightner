@@ -45,18 +45,7 @@ class PostureTileService : TileService() {
     }
 
     private fun sendServiceAction(action: String) {
-        val intent = Intent(applicationContext, PostureService::class.java).apply {
-            this.action = action
-        }
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                applicationContext.startForegroundService(intent)
-            } else {
-                applicationContext.startService(intent)
-            }
-        } catch (e: Exception) {
-            // Best-effort start from tile
-        }
+        PostureService.startSafe(applicationContext, action = action)
     }
 
     private fun refreshTile() {

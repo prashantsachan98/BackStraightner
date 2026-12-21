@@ -202,11 +202,35 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                                     }
                                 }
                                 !permissionGranted -> {
-                                    val intent = Intent(
-                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                        Uri.parse("package:${context.packageName}")
-                                    )
-                                    overlayPermissionLauncher.launch(intent)
+                                    val launched = try {
+                                        overlayPermissionLauncher.launch(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            )
+                                        )
+                                        true
+                                    } catch (e: Exception) {
+                                        false
+                                    }
+                                    if (!launched) {
+                                        try {
+                                            overlayPermissionLauncher.launch(
+                                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+                                            )
+                                        } catch (e: Exception) {
+                                            try {
+                                                overlayPermissionLauncher.launch(
+                                                    Intent(
+                                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                        Uri.parse("package:${context.packageName}")
+                                                    )
+                                                )
+                                            } catch (ignored: Exception) {
+                                                // Avoid crash on restricted OEM settings
+                                            }
+                                        }
+                                    }
                                 }
                                 else -> onComplete()
                             }

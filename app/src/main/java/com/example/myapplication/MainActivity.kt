@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.*
 import android.content.*
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.graphics.Color as AndroidColor
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -32,6 +33,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.NavHost
@@ -83,8 +85,8 @@ class MainActivity : ComponentActivity() {
             if (dataManager.eveningSummaryEnabled.first()) {
                 EveningSummaryReceiver.schedule(this@MainActivity)
             }
-            if (dataManager.serviceRunning.first()) {
-                startCustomService(Intent(this@MainActivity, PostureService::class.java))
+            if (dataManager.isOnboardingCompleted.first() && dataManager.serviceRunning.first()) {
+                PostureService.startSafe(this@MainActivity)
             }
         }
 
@@ -99,14 +101,6 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         lifecycleScope.launch {
             dataManager.updateStreak()
-        }
-    }
-
-    private fun startCustomService(intent: Intent) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ContextCompat.startForegroundService(this, intent)
-        } else {
-            applicationContext.startService(intent)
         }
     }
 }
@@ -151,10 +145,14 @@ fun AppNavigation(dataManager: PostureDataManager) {
         startDestination = startDestination
     ) {
         composable(Screen.Onboarding.route) {
+            val context = androidx.compose.ui.platform.LocalContext.current
             OnboardingScreen(
                 onComplete = {
                     scope.launch {
                         dataManager.setOnboardingCompleted(true)
+                        if (dataManager.serviceRunning.first()) {
+                            PostureService.startSafe(context)
+                        }
                         navController.navigate(Screen.Dashboard.route) {
                             popUpTo(Screen.Onboarding.route) { inclusive = true }
                         }
@@ -197,29 +195,21 @@ fun AppNavigation(dataManager: PostureDataManager) {
                     scope.launch {
                         val until = System.currentTimeMillis() + minutes * 60L * 1000L
                         dataManager.setPausedUntilMillis(until)
-                        val intent = Intent(context, PostureService::class.java).apply {
-                            action = PostureService.ACTION_PAUSE_MINUTES
-                            putExtra(PostureService.EXTRA_PAUSE_MINUTES, minutes)
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            context.startForegroundService(intent)
-                        } else {
-                            context.startService(intent)
-                        }
+                        PostureService.startSafe(
+                            context = context,
+                            action = PostureService.ACTION_PAUSE_MINUTES,
+                            pauseMinutes = minutes
+                        )
                     }
                 },
                 onResume = {
                     scope.launch {
                         dataManager.setServiceRunning(true)
                         dataManager.setPausedUntilMillis(0L)
-                        val intent = Intent(context, PostureService::class.java).apply {
+                        PostureService.startSafe(
+                            context = context,
                             action = PostureService.ACTION_RESUME
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            context.startForegroundService(intent)
-                        } else {
-                            context.startService(intent)
-                        }
+                        )
                     }
                 },
                 onNavigateToSettings = {
@@ -243,7 +233,9 @@ class PostureService : Service(), SensorEventListener {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private lateinit var windowManager: WindowManager
-    private lateinit var blockingView: View
+    private var blockingView: View? = null
+    private var overlayLayoutParams: WindowManager.LayoutParams? = null
+    private var isOverlayAttached = false
     private lateinit var sensorManager: SensorManager
     private var accelerometer: Sensor? = null
     private var proximitySensor: Sensor? = null
@@ -294,9 +286,12 @@ class PostureService : Service(), SensorEventListener {
         super.onCreate()
         dataManager = PostureDataManager(this)
         notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification())
-        setupOverlay()
+        if (!promoteToForeground()) {
+            stopSelf()
+            return
+        }
         setupSensorSystem()
         setupVibrator()
         handler = Handler(Looper.getMainLooper())
@@ -310,6 +305,20 @@ class PostureService : Service(), SensorEventListener {
             scheduleNextCheck()
         } else {
             isPausedForScreenOff = true
+        }
+    }
+
+    private fun promoteToForeground(): Boolean {
+        return try {
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
+            true
+        } catch (e: Exception) {
+            false
         }
     }
 
@@ -331,7 +340,7 @@ class PostureService : Service(), SensorEventListener {
                 cachedBlockingEnabled = settings.blockingEnabled
                 cachedGracePeriodSeconds = settings.graceSeconds
                 if (!settings.blockingEnabled) {
-                    handler.post { blockingView.visibility = View.GONE }
+                    hideOverlayViewOnly()
                 }
             }
         }
@@ -374,6 +383,10 @@ class PostureService : Service(), SensorEventListener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!::handler.isInitialized) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action) {
             ACTION_PAUSE_30M -> applyPauseMinutes(30)
             ACTION_PAUSE_MINUTES -> {
@@ -575,21 +588,46 @@ class PostureService : Service(), SensorEventListener {
         return (value * resources.displayMetrics.density).toInt()
     }
 
-    private fun setupOverlay() {
-        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        blockingView = createBlockingView()
+    private fun ensureOverlayAttached(): Boolean {
+        if (!Settings.canDrawOverlays(this)) return false
+        if (isOverlayAttached && blockingView?.windowToken != null) return true
 
-        val params = WindowManager.LayoutParams(
+        val view = blockingView ?: createBlockingView().also { blockingView = it }
+        val params = overlayLayoutParams ?: WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        )
+        ).also { overlayLayoutParams = it }
 
-        windowManager.addView(blockingView, params)
-        blockingView.visibility = View.GONE
+        return try {
+            windowManager.addView(view, params)
+            isOverlayAttached = true
+            true
+        } catch (e: Exception) {
+            isOverlayAttached = false
+            false
+        }
+    }
+
+    private fun detachOverlayIfAttached() {
+        val view = blockingView ?: return
+        if (isOverlayAttached || view.windowToken != null) {
+            try {
+                windowManager.removeView(view)
+            } catch (e: Exception) {
+                // View was already detached
+            }
+        }
+        isOverlayAttached = false
+    }
+
+    private fun hideOverlayViewOnly() {
+        if (::handler.isInitialized) {
+            handler.post { detachOverlayIfAttached() }
+        }
     }
 
     private fun createBlockingView(): View {
@@ -925,8 +963,8 @@ class PostureService : Service(), SensorEventListener {
 
     private fun showOverlay(aggressive: Boolean, blockingEnabled: Boolean) {
         handler.post {
-            if (blockingEnabled && Settings.canDrawOverlays(this@PostureService)) {
-                blockingView.visibility = View.VISIBLE
+            if (blockingEnabled && ensureOverlayAttached()) {
+                blockingView?.visibility = View.VISIBLE
             }
             startVibration(aggressive)
         }
@@ -934,32 +972,42 @@ class PostureService : Service(), SensorEventListener {
 
     private fun hideOverlay() {
         handler.post {
-            blockingView.visibility = View.GONE
+            detachOverlayIfAttached()
             stopVibration()
         }
     }
 
     private fun startVibration(aggressive: Boolean) {
-        if (aggressive) {
-            val pattern = longArrayOf(0, 500, 200)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+        if (!::vibrator.isInitialized) return
+        try {
+            if (aggressive) {
+                val pattern = longArrayOf(0, 500, 200)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(pattern, 0)
+                }
             } else {
-                @Suppress("DEPRECATION")
-                vibrator.vibrate(pattern, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vibrator.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(200)
+                }
             }
-        } else {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator.vibrate(200)
-            }
+        } catch (e: Exception) {
+            // Vibrator may be restricted or unavailable on some devices
         }
     }
 
     private fun stopVibration() {
-        vibrator.cancel()
+        if (!::vibrator.isInitialized) return
+        try {
+            vibrator.cancel()
+        } catch (e: Exception) {
+            // Safe ignore
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -987,14 +1035,12 @@ class PostureService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         unregisterScreenStateReceiver()
-        cancelAllChecks()
+        if (::handler.isInitialized && ::sensorManager.isInitialized) {
+            cancelAllChecks()
+        }
         stopVibration()
-        if (::blockingView.isInitialized && blockingView.windowToken != null) {
-            try {
-                windowManager.removeView(blockingView)
-            } catch (e: Exception) {
-                // View might not be attached
-            }
+        if (::windowManager.isInitialized) {
+            detachOverlayIfAttached()
         }
         serviceScope.cancel()
         super.onDestroy()
@@ -1024,5 +1070,21 @@ class PostureService : Service(), SensorEventListener {
         const val ACTION_PAUSE_MINUTES = "com.prashantsachan.postureguard.ACTION_PAUSE_MINUTES"
         const val ACTION_RESUME = "com.prashantsachan.postureguard.ACTION_RESUME"
         const val EXTRA_PAUSE_MINUTES = "extra_pause_minutes"
+
+        fun startSafe(context: Context, action: String? = null, pauseMinutes: Int? = null) {
+            val intent = Intent(context, PostureService::class.java).apply {
+                if (action != null) this.action = action
+                if (pauseMinutes != null) putExtra(EXTRA_PAUSE_MINUTES, pauseMinutes)
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                // Prevent crashes on strict OEM ROMs (e.g. Funtouch OS) / background start limits
+            }
+        }
     }
 }
