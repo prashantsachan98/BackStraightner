@@ -1,9 +1,8 @@
 Initial F-Droid release (1.0.0):
-- Battery-friendly single-shot posture monitoring (pauses on screen off/lock)
-- Grace period double-check & emergency 5-minute snooze on overlay
-- Quick Pause from dashboard, notification, and Quick Settings Tile
-- Quiet hours, pocket mode, and optional aggressive vibration
-- Daily goals, streak & best streak tracking, and 7-day chart
-- Optional silent evening summary & safe gated angle calibration
-- Minimalist redesign with custom vector icons
-- 100% offline, GPL-3.0
+- Low-battery single-shot monitoring (pauses on screen off/lock)
+- Grace period double-check & emergency 5m snooze on overlay
+- Quick Pause from dashboard, notification & Quick Settings Tile
+- Quiet hours, pocket mode & optional aggressive vibration
+- Daily goals, streak/best streak & 7-day activity chart
+- Optional evening summary & safe angle calibration (15-65°)
+- Minimalist UI, custom vector icons, 100% offline, GPL-3.0
