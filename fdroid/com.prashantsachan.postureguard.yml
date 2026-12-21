@@ -15,7 +15,7 @@ Repo: https://github.com/prashantsachan98/BackStraightner.git
 Builds:
   - versionName: 1.0.0
     versionCode: 1
-    commit: v1.0.0
+    commit: 926fb73424ce88c2bab903a3c5d36becc7976dea
     subdir: app
     gradle:
       - yes
