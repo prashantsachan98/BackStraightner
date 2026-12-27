@@ -12,6 +12,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.media.AudioAttributes
 import android.os.*
 import android.provider.Settings
 import android.view.*
@@ -264,6 +265,7 @@ class PostureService : Service(), SensorEventListener {
     private var isScreenReceiverRegistered = false
     private var isPausedForScreenOff = false
     private var lastStreakCheckDate = ""
+    private var lastMarkedMonitoredDate = ""
     private var lastNotificationStateKey = ""
 
     private val checkRunnable = Runnable { performPostureCheck() }
@@ -497,6 +499,53 @@ class PostureService : Service(), SensorEventListener {
                 enableLights(false)
                 notificationManager.createNotificationChannel(this)
             }
+            NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "Posture Alerts",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Posture reminders shown when the blocking overlay is off"
+                setShowBadge(false)
+                enableVibration(false)
+                enableLights(false)
+                setSound(null, null)
+                notificationManager.createNotificationChannel(this)
+            }
+        }
+    }
+
+    private fun postAlertNotification() {
+        if (!::notificationManager.isInitialized) return
+        val openIntent = PendingIntent.getActivity(
+            this,
+            30,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Straighten up")
+            .setContentText("Your phone has been tilted in poor posture")
+            .setContentIntent(openIntent)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .build()
+        try {
+            notificationManager.notify(ALERT_NOTIFICATION_ID, notification)
+        } catch (e: Exception) {
+            // Safe guard if notification permission is not granted
+        }
+    }
+
+    private fun cancelAlertNotification() {
+        if (!::notificationManager.isInitialized) return
+        try {
+            notificationManager.cancel(ALERT_NOTIFICATION_ID)
+        } catch (e: Exception) {
+            // Safe ignore
         }
     }
 
@@ -792,6 +841,15 @@ class PostureService : Service(), SensorEventListener {
         }
     }
 
+    private fun markMonitoredIfNewDay() {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (lastMarkedMonitoredDate == today) return
+        lastMarkedMonitoredDate = today
+        serviceScope.launch {
+            dataManager.markMonitoredToday()
+        }
+    }
+
     private fun scheduleNextCheck() {
         handler.removeCallbacks(checkRunnable)
         if (isPausedForScreenOff || !cachedServiceRunning) return
@@ -918,6 +976,7 @@ class PostureService : Service(), SensorEventListener {
 
     private fun handleInitialCheck(angle: Float) {
         checkStreakIfNewDay()
+        markMonitoredIfNewDay()
         if (PostureAngleCalculator.isPoorPosture(angle, cachedMinAngle, cachedMaxAngle)) {
             if (cachedGracePeriodSeconds > 0) {
                 isConfirmingGrace = true
@@ -963,8 +1022,12 @@ class PostureService : Service(), SensorEventListener {
 
     private fun showOverlay(aggressive: Boolean, blockingEnabled: Boolean) {
         handler.post {
-            if (blockingEnabled && ensureOverlayAttached()) {
+            val overlayShown = blockingEnabled && ensureOverlayAttached()
+            if (overlayShown) {
                 blockingView?.visibility = View.VISIBLE
+                cancelAlertNotification()
+            } else {
+                postAlertNotification()
             }
             startVibration(aggressive)
         }
@@ -973,6 +1036,7 @@ class PostureService : Service(), SensorEventListener {
     private fun hideOverlay() {
         handler.post {
             detachOverlayIfAttached()
+            cancelAlertNotification()
             stopVibration()
         }
     }
@@ -980,21 +1044,25 @@ class PostureService : Service(), SensorEventListener {
     private fun startVibration(aggressive: Boolean) {
         if (!::vibrator.isInitialized) return
         try {
-            if (aggressive) {
-                val pattern = longArrayOf(0, 500, 200)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(pattern, 0)
-                }
+            val effect = if (aggressive) {
+                VibrationEffect.createWaveform(longArrayOf(0, 500, 200), 0)
             } else {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    vibrator.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE))
-                } else {
-                    @Suppress("DEPRECATION")
-                    vibrator.vibrate(200)
-                }
+                // Distinct double-pulse reminder so it feels intentional rather than a touch tap
+                VibrationEffect.createWaveform(longArrayOf(0, 180, 100, 180), -1)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // USAGE_NOTIFICATION ensures posture alerts still vibrate when touch feedback is disabled
+                val vibrationAttributes = VibrationAttributes.Builder()
+                    .setUsage(VibrationAttributes.USAGE_NOTIFICATION)
+                    .build()
+                vibrator.vibrate(effect, vibrationAttributes)
+            } else {
+                val audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(effect, audioAttributes)
             }
         } catch (e: Exception) {
             // Vibrator may be restricted or unavailable on some devices
@@ -1063,7 +1131,9 @@ class PostureService : Service(), SensorEventListener {
 
     companion object {
         private const val CHANNEL_ID = "posture_channel"
+        private const val ALERT_CHANNEL_ID = "posture_alert_channel"
         private const val NOTIFICATION_ID = 1
+        private const val ALERT_NOTIFICATION_ID = 4
 
         const val ACTION_UPDATE_SETTINGS = "UPDATE_SETTINGS"
         const val ACTION_PAUSE_30M = "com.prashantsachan.postureguard.ACTION_PAUSE_30M"

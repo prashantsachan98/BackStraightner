@@ -39,6 +39,7 @@ class PostureDataManager(private val context: Context) {
         private val STREAK_DAYS_KEY = intPreferencesKey("streak_days")
         private val BEST_STREAK_KEY = intPreferencesKey("best_streak")
         private val LAST_CHECK_DATE_KEY = stringPreferencesKey("last_check_date")
+        private val LAST_MONITORED_DATE_KEY = stringPreferencesKey("last_monitored_date")
         
         // Onboarding Key
         private val ONBOARDING_COMPLETED_KEY = booleanPreferencesKey("onboarding_completed")
@@ -58,6 +59,14 @@ class PostureDataManager(private val context: Context) {
             } catch (e: Exception) {
                 0
             }
+        }
+
+        internal fun shouldIncrementStreak(
+            prevDayWarnings: Int,
+            dayDiff: Int,
+            wasMonitoredPrevDay: Boolean
+        ): Boolean {
+            return prevDayWarnings == 0 && dayDiff == 1 && wasMonitoredPrevDay
         }
 
         fun getLast7DayLabels(today: Date = Date()): List<String> {
@@ -223,6 +232,14 @@ class PostureDataManager(private val context: Context) {
         }
     }
 
+    suspend fun markMonitoredToday() {
+        val today = getCurrentDate()
+        context.dataStore.edit { preferences ->
+            rolloverIfNeeded(preferences, today)
+            preferences[LAST_MONITORED_DATE_KEY] = today
+        }
+    }
+
     private fun rolloverIfNeeded(preferences: MutablePreferences, today: String) {
         val lastCheckDate = preferences[LAST_CHECK_DATE_KEY] ?: ""
         val lastWarningDate = preferences[LAST_WARNING_DATE_KEY] ?: ""
@@ -242,9 +259,10 @@ class PostureDataManager(private val context: Context) {
         val recordedToday = preferences[weeklyWarningKey(6)] ?: 0
         preferences[weeklyWarningKey(6)] = maxOf(recordedToday, prevDayWarnings)
 
+        val wasMonitoredPrevDay = (preferences[LAST_MONITORED_DATE_KEY] ?: "") == lastDate
         if (prevDayWarnings > 0) {
             preferences[STREAK_DAYS_KEY] = 0
-        } else if (dayDiff == 1) {
+        } else if (shouldIncrementStreak(prevDayWarnings, dayDiff, wasMonitoredPrevDay)) {
             val currentStreak = preferences[STREAK_DAYS_KEY] ?: 0
             val bestStreak = preferences[BEST_STREAK_KEY] ?: 0
             val newStreak = currentStreak + 1
@@ -321,6 +339,7 @@ class PostureDataManager(private val context: Context) {
             preferences[STREAK_DAYS_KEY] = 0
             preferences[LAST_WARNING_DATE_KEY] = getCurrentDate()
             preferences[LAST_CHECK_DATE_KEY] = getCurrentDate()
+            preferences[LAST_MONITORED_DATE_KEY] = ""
             
             // Clear weekly data
             for (i in 0..6) {

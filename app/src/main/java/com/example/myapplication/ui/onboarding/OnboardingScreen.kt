@@ -73,14 +73,14 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                 )
             ),
             OnboardingPage(
-                title = "One permission",
-                subtitle = "Allow display over other apps so posture reminders can appear.",
+                title = "One optional permission",
+                subtitle = "Allow display over other apps to enable the blocking posture overlay.",
                 iconRes = R.drawable.ic_shield_check,
                 accentColor = PostureWarning,
                 highlights = listOf(
-                    "Required only for the optional blocking overlay",
-                    "Includes an emergency 5-minute snooze button",
-                    "You can pause or turn it off anytime"
+                    "Optional — you can skip and enable it later",
+                    "Reminders still work via notification & vibration",
+                    "Includes an emergency 5-minute snooze button"
                 )
             )
         )
@@ -159,7 +159,7 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = "Overlay permission needed to continue",
+                                text = "Optional — without it, alerts use notifications & vibration",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontWeight = FontWeight.Medium
@@ -193,79 +193,94 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                         Spacer(Modifier.width(1.dp))
                     }
 
-                    Button(
-                        onClick = {
-                            when {
-                                pagerState.currentPage < pages.size - 1 -> {
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (pagerState.currentPage == pages.size - 1 && !permissionGranted) {
+                            TextButton(onClick = onComplete) {
+                                Text(
+                                    text = "Skip",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                when {
+                                    pagerState.currentPage < pages.size - 1 -> {
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                        }
                                     }
-                                }
-                                !permissionGranted -> {
-                                    val launched = try {
-                                        overlayPermissionLauncher.launch(
-                                            Intent(
-                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                Uri.parse("package:${context.packageName}")
-                                            )
-                                        )
-                                        true
-                                    } catch (e: Exception) {
-                                        false
-                                    }
-                                    if (!launched) {
-                                        try {
+                                    !permissionGranted -> {
+                                        val launched = try {
                                             overlayPermissionLauncher.launch(
-                                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+                                                Intent(
+                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                    Uri.parse("package:${context.packageName}")
+                                                )
                                             )
+                                            true
                                         } catch (e: Exception) {
+                                            false
+                                        }
+                                        if (!launched) {
                                             try {
                                                 overlayPermissionLauncher.launch(
-                                                    Intent(
-                                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                        Uri.parse("package:${context.packageName}")
-                                                    )
+                                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
                                                 )
-                                            } catch (ignored: Exception) {
-                                                // Avoid crash on restricted OEM settings
+                                            } catch (e: Exception) {
+                                                try {
+                                                    overlayPermissionLauncher.launch(
+                                                        Intent(
+                                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                            Uri.parse("package:${context.packageName}")
+                                                        )
+                                                    )
+                                                } catch (ignored: Exception) {
+                                                    // Avoid crash on restricted OEM settings
+                                                }
                                             }
                                         }
                                     }
+                                    else -> onComplete()
                                 }
-                                else -> onComplete()
-                            }
-                        },
-                        modifier = Modifier
-                            .height(52.dp)
-                            .widthIn(min = 144.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
-                    ) {
-                        Text(
-                            text = when {
-                                pagerState.currentPage < pages.size - 1 -> "Next"
-                                !permissionGranted -> "Allow"
-                                else -> "Get started"
                             },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Icon(
-                            painter = painterResource(
-                                when {
-                                    pagerState.currentPage < pages.size - 1 -> R.drawable.ic_chevron_right
-                                    !permissionGranted -> R.drawable.ic_shield_check
-                                    else -> R.drawable.ic_check_minimal
-                                }
+                            modifier = Modifier
+                                .height(52.dp)
+                                .widthIn(min = 132.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    pagerState.currentPage < pages.size - 1 -> "Next"
+                                    !permissionGranted -> "Allow"
+                                    else -> "Get started"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                painter = painterResource(
+                                    when {
+                                        pagerState.currentPage < pages.size - 1 -> R.drawable.ic_chevron_right
+                                        !permissionGranted -> R.drawable.ic_shield_check
+                                        else -> R.drawable.ic_check_minimal
+                                    }
+                                ),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }

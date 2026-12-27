@@ -152,4 +152,13 @@ class PostureLogicTest {
         assertEquals("8 PM", PostureScheduleHelper.formatHour(20))
         assertEquals("11 PM", PostureScheduleHelper.formatHour(23))
     }
+
+    @Test
+    fun shouldIncrementStreak_requiresMonitoringOnPreviousDay() {
+        assertTrue(PostureDataManager.shouldIncrementStreak(prevDayWarnings = 0, dayDiff = 1, wasMonitoredPrevDay = true))
+        assertFalse(PostureDataManager.shouldIncrementStreak(prevDayWarnings = 0, dayDiff = 1, wasMonitoredPrevDay = false))
+        assertFalse(PostureDataManager.shouldIncrementStreak(prevDayWarnings = 1, dayDiff = 1, wasMonitoredPrevDay = true))
+        assertFalse(PostureDataManager.shouldIncrementStreak(prevDayWarnings = 0, dayDiff = 2, wasMonitoredPrevDay = true))
+        assertFalse(PostureDataManager.shouldIncrementStreak(prevDayWarnings = 0, dayDiff = 0, wasMonitoredPrevDay = true))
+    }
 }
