@@ -1,6 +1,7 @@
 package com.prashantsachan.postureguard.sensor
 
 import kotlin.math.acos
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 object PostureAngleCalculator {
@@ -12,6 +13,14 @@ object PostureAngleCalculator {
     const val SAFE_MAX_ANGLE = 65f
     const val MIN_SPAN_DEGREES = 5f
     const val MAX_SPAN_DEGREES = 45f
+
+    // One-tap calibration: accepted "upright" holding angles, and how far below them warnings start.
+    const val MIN_CALIBRATION_ANGLE = 40f
+    const val MAX_CALIBRATION_ANGLE = 100f
+    const val CALIBRATION_MARGIN = 10f
+    // Calibrated limits stay inside this narrower band to leave the user some room.
+    const val CALIBRATED_MIN_ANGLE = 25f
+    const val CALIBRATED_MAX_ANGLE = 50f
 
     /**
      * Computes the device tilt angle in degrees relative to lying flat face-up (0°).
@@ -28,6 +37,18 @@ object PostureAngleCalculator {
 
     fun isPoorPosture(angle: Float, minAngle: Float, maxAngle: Float): Boolean {
         return angle in minAngle..maxAngle
+    }
+
+    /**
+     * Derives the warning range from the angle at which the user holds the phone when upright.
+     * Returns null when that angle is too flat or too far over to count as upright.
+     * The range starts at [CALIBRATED_MIN_ANGLE] and never exceeds [CALIBRATED_MAX_ANGLE].
+     */
+    fun rangeForUprightAngle(uprightAngle: Float): Pair<Float, Float>? {
+        if (uprightAngle !in MIN_CALIBRATION_ANGLE..MAX_CALIBRATION_ANGLE) return null
+        val maxAngle = (uprightAngle - CALIBRATION_MARGIN).roundToInt().toFloat()
+            .coerceAtMost(CALIBRATED_MAX_ANGLE)
+        return clampAngleRange(CALIBRATED_MIN_ANGLE, maxAngle)
     }
 
     fun isAngleRangeSafe(minAngle: Float, maxAngle: Float): Boolean {

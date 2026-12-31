@@ -1,5 +1,12 @@
 package com.prashantsachan.postureguard
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.ui.unit.IntOffset
 import android.Manifest
 import android.app.*
 import android.content.*
@@ -141,9 +148,18 @@ fun AppNavigation(dataManager: PostureDataManager) {
         Screen.Onboarding.route
     }
 
+    // New screens slide in from the side; going back reverses the motion
+    val slide = tween<IntOffset>(durationMillis = 320, easing = FastOutSlowInEasing)
+    val fade = tween<Float>(durationMillis = 320)
+
     NavHost(
         navController = navController,
-        startDestination = startDestination
+        startDestination = startDestination,
+        modifier = Modifier.background(MaterialTheme.colorScheme.background),
+        enterTransition = { slideInHorizontally(slide) { it } },
+        exitTransition = { slideOutHorizontally(slide) { -it / 4 } + fadeOut(fade) },
+        popEnterTransition = { slideInHorizontally(slide) { -it / 4 } + fadeIn(fade) },
+        popExitTransition = { slideOutHorizontally(slide) { it } }
     ) {
         composable(Screen.Onboarding.route) {
             val context = androidx.compose.ui.platform.LocalContext.current
@@ -169,6 +185,7 @@ fun AppNavigation(dataManager: PostureDataManager) {
             val streakDays by dataManager.streakDays.collectAsState(initial = 0)
             val bestStreak by dataManager.bestStreak.collectAsState(initial = 0)
             val weeklyWarnings by dataManager.getWeeklyWarnings().collectAsState(initial = List(7) { 0 })
+            val hourlyWarnings by dataManager.hourlyWarnings.collectAsState(initial = List(24) { 0 })
             val dailyGoal by dataManager.dailyGoal.collectAsState(initial = PostureScheduleHelper.DEFAULT_DAILY_GOAL)
             val pausedUntilMillis by dataManager.pausedUntilMillis.collectAsState(initial = 0L)
             val serviceRunning by dataManager.serviceRunning.collectAsState(initial = true)
@@ -186,6 +203,7 @@ fun AppNavigation(dataManager: PostureDataManager) {
 
             DashboardScreen(
                 stats = stats,
+                hourlyWarnings = hourlyWarnings,
                 dailyGoal = dailyGoal,
                 pausedUntilMillis = pausedUntilMillis,
                 serviceRunning = serviceRunning,

@@ -41,6 +41,9 @@ class PostureDataManager(private val context: Context) {
         private val LAST_CHECK_DATE_KEY = stringPreferencesKey("last_check_date")
         private val LAST_MONITORED_DATE_KEY = stringPreferencesKey("last_monitored_date")
         
+        // Warnings per local hour of day (0..23), accumulated until statistics are reset
+        private fun hourlyWarningKey(hour: Int) = intPreferencesKey("hourly_warning_$hour")
+
         // Onboarding Key
         private val ONBOARDING_COMPLETED_KEY = booleanPreferencesKey("onboarding_completed")
         
@@ -92,6 +95,14 @@ class PostureDataManager(private val context: Context) {
         }
     }
     
+    suspend fun setAngleRange(minAngle: Float, maxAngle: Float) {
+        val (safeMin, safeMax) = PostureAngleCalculator.clampAngleRange(minAngle, maxAngle)
+        context.dataStore.edit { preferences ->
+            preferences[MIN_ANGLE_KEY] = safeMin
+            preferences[MAX_ANGLE_KEY] = safeMax
+        }
+    }
+
     suspend fun setBlockingEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[BLOCKING_ENABLED_KEY] = enabled
@@ -212,9 +223,13 @@ class PostureDataManager(private val context: Context) {
     // Statistics
     suspend fun incrementWarningCount() {
         val today = getCurrentDate()
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
 
         context.dataStore.edit { preferences ->
             rolloverIfNeeded(preferences, today)
+
+            val hourKey = hourlyWarningKey(hour)
+            preferences[hourKey] = (preferences[hourKey] ?: 0) + 1
 
             // Increment total warnings
             val totalWarnings = (preferences[TOTAL_WARNINGS_KEY] ?: 0) + 1
@@ -293,6 +308,10 @@ class PostureDataManager(private val context: Context) {
         }
     }
 
+    val hourlyWarnings: Flow<List<Int>> = context.dataStore.data.map { preferences ->
+        List(24) { hour -> preferences[hourlyWarningKey(hour)] ?: 0 }
+    }
+
     val totalWarnings: Flow<Int> = context.dataStore.data.map { preferences ->
         preferences[TOTAL_WARNINGS_KEY] ?: 0
     }
@@ -344,6 +363,9 @@ class PostureDataManager(private val context: Context) {
             // Clear weekly data
             for (i in 0..6) {
                 preferences[weeklyWarningKey(i)] = 0
+            }
+            for (hour in 0..23) {
+                preferences.remove(hourlyWarningKey(hour))
             }
         }
     }

@@ -47,6 +47,10 @@ Shows your current day's posture status:
 - Taller bars = more warnings
 - Helps identify problem days
 
+### Time of Day Chart
+- Warnings grouped by the hour they happened, with the busiest hour named
+- Counts all warnings since the last statistics reset
+
 ### Streak Tracker
 - **🔥 Current Streak**: Consecutive days with 0 warnings
 - **🏆 Best Streak**: Your personal record
@@ -55,6 +59,11 @@ Shows your current day's posture status:
 ---
 
 ## ⚙️ Settings Explained
+
+### One-tap Calibration
+- Sit upright, hold the phone the way you should be using it, then tap **Calibrate now** and stay still
+- The minimum angle is set to 25° and the maximum to 10° below your holding angle (never above 50°)
+- Takes effect immediately; readings below 40°, above 100°, or while moving are rejected
 
 ### Minimum Angle (Default: 20°)
 - **What it is**: Lower threshold for tilt detection
@@ -238,7 +247,7 @@ If device tilt is between 20-60°, warning triggers!
 
 ### What We Store
 - Settings (angles, interval)
-- Statistics (warnings, streaks)
+- Statistics (warnings, warnings per hour of day, streaks)
 - Onboarding completion status
 
 ### What We DON'T Store

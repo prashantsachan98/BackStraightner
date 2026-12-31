@@ -1,5 +1,17 @@
 package com.prashantsachan.postureguard.ui.dashboard
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -32,6 +44,7 @@ import java.util.Calendar
 @Composable
 fun DashboardScreen(
     stats: PostureStats,
+    hourlyWarnings: List<Int>,
     dailyGoal: Int,
     pausedUntilMillis: Long,
     serviceRunning: Boolean,
@@ -68,30 +81,63 @@ fun DashboardScreen(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            TodayHeroCard(
-                todayWarnings = stats.todayWarnings,
-                dailyGoal = dailyGoal,
-                serviceRunning = serviceRunning,
-                remainingPauseMinutes = remainingPauseMinutes,
-                inQuietHours = inQuietHours,
-                quietHoursEndHour = quietHoursEndHour
-            )
+            Entrance(index = 0) {
+                TodayHeroCard(
+                    todayWarnings = stats.todayWarnings,
+                    dailyGoal = dailyGoal,
+                    serviceRunning = serviceRunning,
+                    remainingPauseMinutes = remainingPauseMinutes,
+                    inQuietHours = inQuietHours,
+                    quietHoursEndHour = quietHoursEndHour
+                )
+            }
 
-            QuickPauseBar(
-                serviceRunning = serviceRunning,
-                remainingPauseMinutes = remainingPauseMinutes,
-                onPauseMinutes = onPauseMinutes,
-                onResume = onResume
-            )
+            Entrance(index = 1) {
+                QuickPauseBar(
+                    serviceRunning = serviceRunning,
+                    remainingPauseMinutes = remainingPauseMinutes,
+                    onPauseMinutes = onPauseMinutes,
+                    onResume = onResume
+                )
+            }
 
-            StatsRowCard(stats = stats)
+            Entrance(index = 2) {
+                StatsRowCard(stats = stats)
+            }
 
-            LevelCard(streakDays = stats.streakDays, bestStreak = stats.bestStreak)
+            Entrance(index = 3) {
+                LevelCard(streakDays = stats.streakDays, bestStreak = stats.bestStreak)
+            }
 
-            WeeklyChartCard(weeklyData = stats.weeklyWarnings)
+            Entrance(index = 4) {
+                WeeklyChartCard(weeklyData = stats.weeklyWarnings)
+            }
+
+            Entrance(index = 5) {
+                HourlyChartCard(hourlyData = hourlyWarnings)
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
         }
+    }
+}
+
+/** Fades and lifts a card into place, one after another, the first time the dashboard is shown. */
+@Composable
+private fun Entrance(index: Int, content: @Composable () -> Unit) {
+    var hasEntered by rememberSaveable { mutableStateOf(false) }
+    val progress = remember { Animatable(if (hasEntered) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, tween(durationMillis = 420, delayMillis = index * 70))
+        hasEntered = true
+    }
+    Box(
+        modifier = Modifier.graphicsLayer {
+            alpha = progress.value
+            translationY = (1f - progress.value) * 28.dp.toPx()
+        }
+    ) {
+        content()
     }
 }
 
@@ -170,7 +216,7 @@ private fun TodayHeroCard(
     inQuietHours: Boolean,
     quietHoursEndHour: Int
 ) {
-    val (statusLabel, statusSub, statusColor, iconRes) = when {
+    val (statusLabel, statusSub, targetStatusColor, iconRes) = when {
         !serviceRunning -> StatusUi(
             label = "Stopped",
             sub = "Monitoring is turned off",
@@ -209,7 +255,13 @@ private fun TodayHeroCard(
         )
     }
 
-    val goalProgress = (todayWarnings.toFloat() / dailyGoal.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val statusColor by animateColorAsState(targetStatusColor, tween(500), label = "statusColor")
+
+    val goalProgress by animateFloatAsState(
+        targetValue = (todayWarnings.toFloat() / dailyGoal.coerceAtLeast(1)).coerceIn(0f, 1f),
+        animationSpec = tween(700),
+        label = "goalProgress"
+    )
     val goalColor = when {
         todayWarnings == 0 -> PostureGood
         todayWarnings <= dailyGoal -> PostureWarning
@@ -254,12 +306,22 @@ private fun TodayHeroCard(
             }
 
             Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "$todayWarnings",
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                // The new count rolls up into place
+                AnimatedContent(
+                    targetState = todayWarnings,
+                    transitionSpec = {
+                        (slideInVertically { it } + fadeIn()) togetherWith
+                            (slideOutVertically { -it } + fadeOut())
+                    },
+                    label = "todayWarnings"
+                ) { count ->
+                    Text(
+                        text = "$count",
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
                 Text(
                     text = if (todayWarnings == 1) "warning" else "warnings",
                     style = MaterialTheme.typography.labelSmall,
@@ -476,7 +538,11 @@ private fun LevelCard(streakDays: Int, bestStreak: Int) {
         streakDays >= 3 -> "Apprentice" to 7
         else -> "Novice" to 3
     }
-    val progress = if (streakDays >= 30) 1f else (streakDays.toFloat() / nextTarget).coerceIn(0f, 1f)
+    val progress by animateFloatAsState(
+        targetValue = if (streakDays >= 30) 1f else (streakDays.toFloat() / nextTarget).coerceIn(0f, 1f),
+        animationSpec = tween(700),
+        label = "levelProgress"
+    )
 
     MinimalCard {
         Row(
@@ -574,11 +640,68 @@ private fun WeeklyChartCard(weeklyData: List<Int>) {
 }
 
 @Composable
-private fun WeeklyBarChart(data: List<Int>) {
+private fun HourlyChartCard(hourlyData: List<Int>) {
+    val peakValue = hourlyData.maxOrNull() ?: 0
+    val peakHours = if (peakValue > 0) {
+        hourlyData.indices.filter { hourlyData[it] == peakValue }
+    } else {
+        emptyList()
+    }
+    val summary = when {
+        peakHours.isEmpty() -> "New warnings will appear here"
+        peakHours.size == 1 -> {
+            val start = peakHours.first()
+            "Most warnings: ${PostureScheduleHelper.formatHour(start)} – " +
+                PostureScheduleHelper.formatHour((start + 1) % 24)
+        }
+        else -> "No single peak hour yet"
+    }
+
+    MinimalCard {
+        Text(
+            text = "By time of day",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = summary,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        WeeklyBarChart(data = hourlyData, highlighted = peakHours.toSet())
+
+        Spacer(Modifier.height(10.dp))
+
+        // Each label covers six bars, so it starts under the bar for that hour
+        Row(modifier = Modifier.fillMaxWidth()) {
+            listOf(0, 6, 12, 18).forEach { hour ->
+                Text(
+                    text = PostureScheduleHelper.formatHour(hour),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyBarChart(data: List<Int>, highlighted: Set<Int> = setOf(data.lastIndex)) {
     val maxValue = data.maxOrNull()?.coerceAtLeast(1) ?: 1
     val primaryColor = MaterialTheme.colorScheme.primary
     val mutedColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
+
+    // Bars grow from the baseline
+    val growth = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        growth.animateTo(1f, tween(durationMillis = 700, delayMillis = 200))
+    }
 
     Canvas(
         modifier = Modifier
@@ -591,14 +714,17 @@ private fun WeeklyBarChart(data: List<Int>) {
 
         data.forEachIndexed { index, value ->
             val rawHeight = (value.toFloat() / maxValue) * size.height * 0.9f
-            val barHeight = if (value > 0) rawHeight.coerceAtLeast(10f) else 6f
+            val barHeight = if (value > 0) {
+                (rawHeight.coerceAtLeast(10f) * growth.value).coerceAtLeast(6f)
+            } else {
+                6f
+            }
             val x = index * slotWidth + (slotWidth - barWidth) / 2f
-            val isToday = index == data.lastIndex
 
             drawRoundRect(
                 color = when {
                     value == 0 -> trackColor
-                    isToday -> primaryColor
+                    index in highlighted -> primaryColor
                     else -> mutedColor
                 },
                 topLeft = Offset(x, size.height - barHeight),

@@ -2,6 +2,17 @@
 
 All notable changes to Posture Guard are documented in this file.
 
+## [1.0.1] - 2026-12-31
+
+### Added
+- **One-tap calibration** in Settings: measures how you hold the phone while upright and sets the warning angles from it.
+- Screen slide transitions and animated dashboard cards, charts, progress bars and warning count.
+- **Buy me a coffee** section in Settings with a link and QR code.
+- **By time of day** chart on the dashboard showing which hours get the most warnings. Counts start from this update and are cleared by **Reset statistics**.
+
+### Fixed
+- White flash at launch and between screens in dark mode.
+
 ## [1.0.0] - 2026-12-21
 
 ### Added

@@ -443,6 +443,15 @@ fun SettingsScreen(
                 )
             }
 
+            CalibrationCard(
+                dataManager = dataManager,
+                onCalibrated = { newMin, newMax ->
+                    minAngle = newMin
+                    maxAngle = newMax
+                    angleSafetyMessage = null
+                }
+            )
+
             // Advanced Settings Card (Angle Calibration - gated by warning)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -785,6 +794,8 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            SupportCard()
 
             Spacer(Modifier.height(16.dp))
         }

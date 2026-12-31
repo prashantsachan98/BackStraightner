@@ -1,0 +1,6 @@
+Release 1.0.1:
+- One-tap calibration in Settings to measure upright posture and set warning angles
+- Smooth screen transitions and animated dashboard cards, charts, progress bars, and warning count
+- New "By time of day" hourly chart on the dashboard (cleared by Reset statistics)
+- Optional "Buy me a coffee" support section with link and QR code (opens in browser)
+- Fixed white flash at launch and between screens in dark mode
